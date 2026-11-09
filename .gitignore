@@ -20,3 +20,7 @@ mytest/
 # Google sign-in token and the current form (written by the app; holds secrets)
 .rota_settings.json
 .rota_settings.json.tmp
+
+# Google OAuth client file: each church uses its own (see README, Google Form setup)
+client_secret_*.json
+google_client.json

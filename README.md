@@ -213,18 +213,19 @@ The sign-in and the form's details are kept in `.rota_settings.json` in the app 
 
 ## Google Form setup
 
-Creating the form uses the Google Forms API, which needs a Google Cloud project with your own OAuth client. You do this once (it's free):
+Creating the form uses the Google Forms API. Each church that uses the app registers its own copy with Google, once, and keeps the resulting client file to itself: it isn't part of this repository. It's free and takes about 15 minutes. You need a Google account (an ordinary Gmail account is fine) and two web pages your church already has: a home page and a privacy policy.
 
 1. Go to the [Google Cloud console](https://console.cloud.google.com/) and create a project (for example "Church Rota").
 2. Under **APIs & Services > Library**, find **Google Forms API** and press **Enable**.
 3. Under **APIs & Services > OAuth consent screen** (called **Google Auth Platform** in newer consoles):
-   - choose **External** as the user type, and fill in the app name and your email address;
-   - under **Data access** (or **Scopes**), add the scope `https://www.googleapis.com/auth/drive.file` ("See, edit, create and delete only the specific Google Drive files you use with this app"). The app also asks for your email address (`openid` and `.../auth/userinfo.email`) to show who is signed in; those need no setup;
-   - under **Audience** (or **Publishing status**), press **Publish app** to put it **In production**. In "Testing" mode Google withdraws the sign-in after 7 days, which is too short for a form that runs for weeks. You don't need to submit it for verification.
+   - **Branding:** enter the app name (for example "Church Rota"), a support email, your church's home page as the **application home page**, and your church's privacy policy as the **privacy policy link**. The policy only needs to cover collecting people's unavailability to make the rota, which most church policies already do. **Don't upload a logo**: a logo makes Google ask you to verify the app.
+   - **Audience:** choose **External**. (**Internal** is only offered if your church uses Google Workspace, and then only accounts in your church's domain can sign in.)
+   - **Data access** (or **Scopes**): add `https://www.googleapis.com/auth/drive.file` ("See, edit, create and delete only the specific Google Drive files you use with this app"). Don't add other Forms or Drive scopes: they are "sensitive" and would need Google's verification. The app also asks for your email address (`openid` and `.../auth/userinfo.email`) to show who is signed in; those need no setup.
+   - **Publishing status:** press **Publish app** to put it **In production**. You don't need to submit it for verification. If you'd rather not publish it, you can leave it in **Testing** and add each person who will run the app under **Test users**; everything works the same, except that Google ends the sign-in after 7 days, so you may need to press **Sign in with Google** again before fetching the answers.
 4. Under **APIs & Services > Credentials** (or **Clients**), create an **OAuth client ID** of type **Desktop app**, then download its JSON file.
-5. Put that file in the app folder (next to `rota` and `rota.bat`). Its name starts `client_secret_`; the app finds it automatically as long as there's only one such file. You can also rename it `google_client.json`.
+5. Put that file in the app folder (next to `rota` and `rota.bat`). Its name starts `client_secret_`; the app finds it automatically as long as there's only one such file. You can also rename it `google_client.json`. Git ignores both names, so it won't be committed. If you install the app on another computer, copy the file there too, and don't share it outside your church.
 
-When you first sign in, Google shows **"Google hasn't verified this app"**. That's expected, because the app is your own: press **Advanced**, then **Go to Church Rota (unsafe)** / **Continue**, and allow access. The app can only see the forms it created itself, not the rest of your Google Drive.
+When you first sign in, Google shows **"Google hasn't verified this app"**. That's expected, because the app is your church's own: press **Advanced**, then **Go to Church Rota (unsafe)** / **Continue**, and allow access. The app can only see the forms it created itself, not the rest of your Google Drive. An app that isn't verified can be used by up to 100 Google accounts, which is plenty for one church.
 
 ## Running the tests
 
