@@ -1,6 +1,6 @@
 # Proposed CSV formats (draft for review)
 
-Four files. Each `.csv` in this folder holds only its header row.
+Four files. `template.csv`, `teams.csv` and `unavailability.csv` in this folder hold example data converted from the legacy `MasterRota*.csv` sheets. `rota.csv` holds only its header row.
 
 General conventions (all files):
 - UTF-8, comma-separated, first row is the header. Column order doesn't matter; the header names do.
