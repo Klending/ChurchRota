@@ -12,6 +12,7 @@ dates that aren't rota dates, duplicates, warnings) are in ``validation``.
 from __future__ import annotations
 
 import csv
+import io
 from datetime import date
 from pathlib import Path
 from typing import Callable, Iterator
@@ -358,4 +359,77 @@ def write_rota(rota: Rota, path: str | Path) -> None:
             writer.writerow([row.team, row.role, row.slot] + [rota.get(i, d) for d in rota.dates])
 
 
-__all__ = ["DataError", "read_rota", "read_template", "read_teams", "read_unavailability", "write_rota"]
+TEMPLATE_COLUMNS = (
+    "record_type", "team", "role", "min_people", "max_people", "week_type",
+    "rule", "per_weeks", "strength", "weight", "enabled",
+)
+TEAMS_COLUMNS = ("name", "team", "role")
+
+
+def template_rows(template: Template) -> list[list[str]]:
+    """The template as CSV rows (header first), in the order ``read_template`` reads them back.
+
+    ROLE rows first, then WEEK_TYPE rows, then CONSTRAINT rows. ``max_people``
+    is left empty when it equals ``min_people``; ``weight`` is left empty for
+    HARD constraints; ``enabled`` is always written.
+    """
+
+    def row(**values: object) -> list[str]:
+        return ["" if values.get(c) is None else str(values[c]) for c in TEMPLATE_COLUMNS]
+
+    rows = [list(TEMPLATE_COLUMNS)]
+    for r in template.roles:
+        max_people = None if r.max_people == r.min_people else r.max_people
+        rows.append(row(record_type="ROLE", team=r.team, role=r.role, min_people=r.min_people,
+                        max_people=max_people))
+    for name, offs in template.week_types.values():
+        if not offs:
+            rows.append(row(record_type="WEEK_TYPE", week_type=name))
+        for off in offs:
+            rows.append(row(record_type="WEEK_TYPE", team=off.team, role=off.role, week_type=name))
+    for c in template.constraints:
+        soft = c.strength is Strength.SOFT
+        rows.append(row(record_type="CONSTRAINT", team=c.team, role=c.role, rule=c.rule.value,
+                        per_weeks=c.per_weeks, strength=c.strength.value, weight=c.weight if soft else None,
+                        enabled="TRUE" if c.enabled else "FALSE"))
+    return rows
+
+
+def teams_rows(teams: TeamsList) -> list[list[str]]:
+    """The teams list as CSV rows (header first): every entry as written, in order."""
+    return [list(TEAMS_COLUMNS)] + [[e.name, e.team, e.role] for e in teams.entries]
+
+
+def csv_bytes(rows: list[list[str]]) -> bytes:
+    """CSV rows as UTF-8 bytes, written exactly as the ``write_*`` functions write files."""
+    out = io.StringIO(newline="")
+    csv.writer(out).writerows(rows)
+    return out.getvalue().encode("utf-8")
+
+
+def _write(rows: list[list[str]], path: str | Path) -> None:
+    with open(Path(path), "w", newline="", encoding="utf-8") as f:
+        csv.writer(f).writerows(rows)
+
+
+def write_template(template: Template, path: str | Path) -> None:
+    _write(template_rows(template), path)
+
+
+def write_teams(teams: TeamsList, path: str | Path) -> None:
+    _write(teams_rows(teams), path)
+
+
+__all__ = [
+    "DataError",
+    "csv_bytes",
+    "read_rota",
+    "read_template",
+    "read_teams",
+    "read_unavailability",
+    "template_rows",
+    "teams_rows",
+    "write_rota",
+    "write_teams",
+    "write_template",
+]

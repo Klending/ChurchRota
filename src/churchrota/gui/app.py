@@ -2,8 +2,9 @@
 
 One page with three tabs, following the steps in ``docs/plan.md``:
 
-* **Config**: load the rota template and see its teams, roles, week types and constraints.
-* **Teams**: load the teams list and see who can do what.
+* **Config**: load or create the rota template, edit its teams, roles, week
+  types and constraints, and save it.
+* **Teams**: load or create the teams list, edit who can do what, and save it.
 * **Rota**: load the unavailability data, start from an empty or uploaded
   rota, run the solver, see the rota with unfilled cells flagged, and save it.
 
@@ -22,20 +23,21 @@ from pathlib import Path
 from nicegui import events, run, ui
 
 from ..issues import DataError, Issue
-from ..models import norm
+from ..models import Rule, Strength, norm
+from . import editing
+from .editing import EditError
 from .state import (
     CELL_OFF,
     CELL_OPTIONAL,
     CELL_UNFILLED,
     ROTA,
+    RULE_LABELS,
     TEAMS,
     TEMPLATE,
     UNAVAILABILITY,
     Session,
     Summary,
-    describe_constraint,
     people_roles,
-    role_count,
 )
 
 CSS = """
@@ -45,6 +47,7 @@ CSS = """
 .cell-off { background: #f0f0f0; color: #a0a0a0; text-align: center; }
 .cell-prefilled { font-weight: 600; }
 .cell-problem { box-shadow: inset 0 0 0 2px #d92d20; }
+.role-box { border: 1px solid #d0d5dd; border-radius: 6px; padding: 0 2px 0 8px; }
 .legend-swatch { display: inline-block; width: 1.1em; height: 1.1em; border: 1px solid #ddd;
                  vertical-align: middle; margin-right: .3em; }
 """
@@ -55,6 +58,11 @@ FILE_LABELS = {
     UNAVAILABILITY: "unavailability data",
     ROTA: "rota",
 }
+
+
+def marker(kind: str, name: str) -> str:
+    """A test marker naming a team, role or person. Markers can't hold spaces, so they become _."""
+    return f"{kind}:{'_'.join(name.split())}"
 
 
 def short_date(d: date) -> str:
@@ -72,6 +80,8 @@ class RotaApp:
         self.s = session
         self.busy = False
         self.started = 0.0
+        self.count_open: set[int] = set()  # roles needing 1 whose number field is shown (after pressing +)
+        self.people_filter = ""
 
     # ----- page -----
 
@@ -88,19 +98,26 @@ class RotaApp:
         # refreshed away (e.g. the Generate button) notify from inside it.
         self.root = ui.tab_panels(tabs, value="config").classes("w-full")
         with self.root:
-            with ui.tab_panel("config"):
-                self.uploader(TEMPLATE)
-                self.config_view()
-            with ui.tab_panel("teams"):
-                self.uploader(TEAMS)
-                self.teams_view()
+            with ui.tab_panel("config").classes("q-gutter-y-md"):
+                self.config_status()
+                self.roles_editor()
+                self.week_types_editor()
+                self.constraints_editor()
+            with ui.tab_panel("teams").classes("q-gutter-y-sm"):
+                self.teams_status()
+                self.people_tools()
+                self.people_list()
             with ui.tab_panel("rota"):
                 self.rota_inputs()
                 self.rota_view()
+        # One dialog, refilled each time it's needed (confirmations and choices).
+        self.dialog = ui.dialog()
 
     def refresh_all(self) -> None:
-        self.config_view.refresh()
-        self.teams_view.refresh()
+        self.count_open.clear()
+        for section in (self.config_status, self.roles_editor, self.week_types_editor, self.constraints_editor,
+                        self.teams_status, self.people_tools, self.people_list):
+            section.refresh()
         self.rota_inputs.refresh()
         self.rota_view.refresh()
 
@@ -139,6 +156,8 @@ class RotaApp:
             with ui.row().classes("items-center gap-1"):
                 ui.icon("description", color="primary")
                 ui.label(f"Loaded: {Path(obj.source or '').name}").tooltip(obj.source or "").classes("font-medium")
+                if kind in self.s.edited:
+                    ui.label("(changed, not saved yet)").classes("text-orange-9").mark(f"unsaved-{kind}")
 
     @staticmethod
     def issue_list(issues: list[Issue], title: str | None = None) -> None:
@@ -161,81 +180,441 @@ class RotaApp:
                     ui.icon("error" if i.is_error else "warning", color="negative" if i.is_error else "orange")
                     ui.label(str(i))
 
+    # ----- editing helpers -----
+
+    def commit_on_blur(self, element, current, apply) -> None:
+        """Call ``apply(value)`` when the user leaves ``element`` (or presses Enter) after changing it.
+
+        Applying an edit on every keystroke would rebuild the page under the
+        user's fingers, so text and number fields commit when left instead.
+        If ``apply`` raises ``EditError``, the field goes back to its value
+        and the message is shown.
+        """
+        state = {"current": current}
+
+        def handler(_=None) -> None:
+            value = element.value
+            if isinstance(value, str):
+                value = value.strip()
+            if value == state["current"] or (isinstance(value, str) and value == str(state["current"]).strip()):
+                return
+            try:
+                apply(value)
+            except EditError as err:
+                element.value = state["current"]
+                self.notify(str(err), "warning")
+                return
+            state["current"] = value
+
+        element.on("blur", handler)
+        element.on("keydown.enter", handler)
+
+    def notify(self, message: str, kind: str = "info") -> None:
+        with self.root:
+            ui.notify(message, type=kind)
+
+    def edit(self, change, *sections) -> bool:
+        """Run ``change()`` (which updates the session), then refresh what depends on it.
+
+        The status lines, issue lists and the Rota tab are always refreshed,
+        plus the editor ``sections`` named. Returns False if the edit was refused.
+        """
+        try:
+            change()
+        except EditError as err:
+            self.notify(str(err), "warning")
+            return False
+        with self.root:
+            for section in (self.config_status, self.teams_status, self.rota_inputs, self.rota_view, *sections):
+                section.refresh()
+        if self.s.message:
+            self.notify(self.s.message, "warning")
+        return True
+
+    def edit_template(self, template, teams=None, *sections) -> None:
+        self.edit(lambda: self.s.update_template(template, teams), *sections)
+
+    def confirm(self, message: str, action, button: str = "Continue") -> None:
+        """Ask before doing something that throws work away."""
+        self.dialog.clear()
+        with self.dialog, ui.card():
+            ui.label(message)
+            with ui.row().classes("w-full justify-end"):
+                ui.button("Cancel", on_click=self.dialog.close).props("flat")
+
+                def ok() -> None:
+                    self.dialog.close()
+                    action()
+                ui.button(button, on_click=ok).props("color=negative").mark("confirm")
+        self.dialog.open()
+
+    def pick(self, title: str, options: dict[str, str], action, button: str = "Add") -> None:
+        """Ask the user to choose one of ``options`` (value -> label), then call ``action(value)``."""
+        self.dialog.clear()
+        with self.dialog, ui.card().classes("w-96"):
+            ui.label(title).classes("text-h6")
+            select = ui.select(options, with_input=True).classes("w-full").mark("pick-select")
+            with ui.row().classes("w-full justify-end"):
+                ui.button("Cancel", on_click=self.dialog.close).props("flat")
+
+                def ok() -> None:
+                    if select.value is None:
+                        return
+                    self.dialog.close()
+                    action(select.value)
+                ui.button(button, on_click=ok).mark("pick-ok")
+        self.dialog.open()
+
+    def file_buttons(self, kind: str, new_label: str) -> None:
+        """Upload, New and Save for the template or teams list."""
+        s = self.s
+        with ui.row().classes("items-center gap-4"):
+            self.uploader(kind)
+
+            def new() -> None:
+                self.edit(s.new_template if kind == TEMPLATE else s.new_teams, *self.editors(kind))
+
+            def ask_new() -> None:
+                if getattr(s, kind) is None:
+                    new()
+                else:
+                    self.confirm(f"Start a new, empty {FILE_LABELS[kind]}? The one loaded now will be "
+                                 "replaced" + (", and its changes haven't been saved." if kind in s.edited else "."),
+                                 new, "Start new")
+            ui.button(new_label, icon="add", on_click=ask_new).props("outline").mark(f"new-{kind}")
+
+            def save() -> None:
+                ui.download.content(s.csv_for(kind), s.file_name(kind), "text/csv")
+                s.mark_saved(kind)
+                (self.config_status if kind == TEMPLATE else self.teams_status).refresh()
+            button = ui.button("Save as CSV", icon="download", on_click=save).mark(f"save-{kind}")
+            if getattr(s, kind) is None:
+                button.disable()
+
+    def editors(self, kind: str) -> tuple:
+        if kind == TEMPLATE:
+            return (self.roles_editor, self.week_types_editor, self.constraints_editor,
+                    self.people_tools, self.people_list)
+        return (self.people_tools, self.people_list)
+
     # ----- Config tab -----
 
     @ui.refreshable_method
-    def config_view(self) -> None:
+    def config_status(self) -> None:
+        self.file_buttons(TEMPLATE, "New template")
         self.loaded_line(TEMPLATE)
         self.issue_list(self.s.issues_for(TEMPLATE))
+        if self.s.template is None:
+            ui.label("Upload a rota template, or press New template to make one.").classes("text-grey-7")
+
+    @ui.refreshable_method
+    def roles_editor(self) -> None:
         t = self.s.template
         if t is None:
-            ui.label("Upload a rota template to see its teams, roles and constraints. "
-                     "(Creating and editing templates in the app is coming later.)").classes("text-grey-7")
             return
-
         with ui.card().classes("w-full"):
             ui.label("Teams and roles").classes("text-h6")
-            ui.label("The number beside each role is how many people it needs (a range means extra "
-                     "people are optional).").classes("text-caption text-grey-7")
-            for team in t.team_names():
-                with ui.row().classes("items-center gap-2"):
-                    ui.label(team).classes("font-bold w-40")
-                    for r in t.roles:
-                        if r.key[0] == norm(team):
-                            ui.chip(f"{r.role}  {role_count(r.min_people, r.max_people)}").props("outline")
+            ui.label("Click a name to change it. A role needs one person unless you press + to give a number; "
+                     "press + again for a range (the people above the first number are optional)."
+                     ).classes("text-caption text-grey-7")
+            for k, team in enumerate(t.team_names()):
+                self.team_row(k, team)
+            if not t.roles:
+                ui.label("No teams yet.").classes("text-grey-7")
+            ui.button("Add team", icon="add", on_click=lambda: self.edit_template(
+                editing.add_team(self.s.template), None, *self.editors(TEMPLATE))).props("flat").mark("add-team")
 
+    def team_row(self, k: int, team: str) -> None:
+        """Team ``k`` (in ``team_names`` order) with its roles.
+
+        The handlers look the team up by position when they run, as renaming
+        it doesn't redraw this row. Markers use positions for the same reason.
+        """
+        s = self.s
+
+        def current() -> str:
+            return s.template.team_names()[k]
+
+        with ui.row().classes("items-center gap-2 w-full"):
+            name = ui.input(value=team).props("dense outlined").classes("w-40 font-bold").mark(f"team:{k}")
+            self.commit_on_blur(name, team, lambda new: self.edit_template(
+                *editing.rename_team(s.template, s.teams, current(), new),
+                self.week_types_editor, self.constraints_editor, self.people_tools, self.people_list))
+            for i, r in enumerate(s.template.roles):
+                if r.key[0] == norm(team):
+                    self.role_box(i, r)
+            ui.button(icon="add", on_click=lambda: self.edit_template(
+                editing.add_role(s.template, current()), None, *self.editors(TEMPLATE))
+            ).props("flat dense round").tooltip("Add a role").mark(f"add-role:{k}")
+
+            def remove() -> None:
+                self.count_open.clear()
+                self.edit_template(*editing.remove_team(s.template, s.teams, current()), *self.editors(TEMPLATE))
+
+            def ask() -> None:
+                team = current()
+                people = sum(1 for e in (s.teams.entries if s.teams else []) if norm(e.team) == norm(team))
+                self.confirm(f"Remove the team {team}? Its constraints and week type entries go too"
+                             + (f", and {people} teams list row{'s' if people != 1 else ''}." if people else "."),
+                             remove, "Remove")
+            ui.button(icon="delete", on_click=ask).props("flat dense round color=grey-7").tooltip(
+                "Remove this team").mark(f"remove-team:{k}")
+
+    def role_box(self, i: int, r) -> None:
+        """Role ``i`` of the template: its name, how many people it needs, and a remove button."""
+        s = self.s
+        with ui.row().classes("items-center gap-0 no-wrap role-box"):
+            name = ui.input(value=r.role).props("dense borderless").classes("w-28").mark(f"role:{i}")
+            self.commit_on_blur(name, r.role, lambda new: self.edit_template(
+                *editing.rename_role(s.template, s.teams, i, new),
+                self.week_types_editor, self.constraints_editor, self.people_tools, self.people_list))
+
+            def count(lo, hi) -> None:
+                self.edit_template(editing.set_role_count(s.template, i, lo, hi), None, self.roles_editor)
+
+            def lo() -> int:
+                return s.template.roles[i].min_people
+
+            def hi() -> int:
+                return s.template.roles[i].max_people
+
+            def number(value, apply, mark):
+                field = ui.number(value=value, min=0, step=1, format="%.0f").props("dense borderless").classes(
+                    "w-10").mark(mark)
+                self.commit_on_blur(field, value, apply)
+
+            if r.min_people == r.max_people and (r.min_people != 1 or i in self.count_open):
+                number(r.min_people, lambda v: count(v, v), f"count:{i}")
+                ui.button(icon="add", on_click=lambda: count(lo(), lo() + 1)).props(
+                    "flat dense round size=sm").tooltip("Make it a range").mark(f"range:{i}")
+            elif r.min_people != r.max_people:
+                number(r.min_people, lambda v: count(v, max(v or 0, hi())), f"count:{i}")
+                ui.label("-")
+                number(r.max_people, lambda v: count(lo(), v), f"max:{i}")
+                ui.button(icon="remove", on_click=lambda: count(lo(), max(lo(), 1))).props(
+                    "flat dense round size=sm").tooltip("No range").mark(f"no-range:{i}")
+            else:
+                def open_count() -> None:
+                    self.count_open.add(i)
+                    self.roles_editor.refresh()
+                ui.button(icon="add", on_click=open_count).props("flat dense round size=sm").tooltip(
+                    "Set how many people").mark(f"plus:{i}")
+
+            def remove() -> None:
+                self.count_open.clear()
+                self.edit_template(*editing.remove_role(s.template, s.teams, i), *self.editors(TEMPLATE))
+
+            def ask() -> None:
+                now = s.template.roles[i]
+                people = sum(1 for e in (s.teams.entries if s.teams else []) if (norm(e.team), norm(e.role)) == now.key)
+                if people:
+                    self.confirm(f"Remove the role {now.label}? {people} teams list row{'s' if people != 1 else ''} "
+                                 "for it go too, with its constraints and week type entries.", remove, "Remove")
+                else:
+                    remove()
+            ui.button(icon="close", on_click=ask).props("flat dense round size=sm color=grey-7").tooltip(
+                "Remove this role").mark(f"remove-role:{i}")
+
+    @ui.refreshable_method
+    def week_types_editor(self) -> None:
+        s, t = self.s, self.s.template
+        if t is None:
+            return
         with ui.card().classes("w-full"):
             ui.label("Special week types").classes("text-h6")
+            ui.label("On a special week the teams and roles listed aren't needed. Which dates are special weeks "
+                     "is set in the unavailability data.").classes("text-caption text-grey-7")
             if not t.week_types:
                 ui.label("None defined.").classes("text-grey-7")
-            for name, offs in t.week_types.values():
-                switched = ", ".join(f"{o.team} / {o.role}" if o.role else o.team for o in offs) or "nothing"
-                with ui.row().classes("gap-2"):
-                    ui.label(name).classes("font-bold w-40")
-                    ui.label(f"Switched off: {switched}")
+            for w, (key, (name, offs)) in enumerate(t.week_types.items()):
+                with ui.row().classes("items-center gap-2"):
+                    field = ui.input(value=name).props("dense outlined").classes("w-40 font-bold").mark(f"week-type:{w}")
+                    self.commit_on_blur(field, name, lambda new, key=key: self.edit_template(
+                        editing.rename_week_type(s.template, key, new), None, self.week_types_editor))
+                    ui.label("Not needed:")
+                    if not offs:
+                        ui.label("nothing yet").classes("text-grey-7")
+                    for j, off in enumerate(offs):
+                        text = f"{off.team} / {off.role}" if off.role else off.team
+                        ui.chip(text, removable=True, color="grey-3", on_value_change=lambda e, key=key, j=j:
+                                self.edit_template(editing.remove_week_type_off(s.template, key, j), None,
+                                                   self.week_types_editor)).mark(f"off:{w}:{j}")
+                    options = {f"t{n}": team for n, team in enumerate(t.team_names())}
+                    options.update({f"r{n}": r.label for n, r in enumerate(t.roles)})
 
+                    def add_off(value, key=key) -> None:
+                        if value.startswith("t"):
+                            team, role = t.team_names()[int(value[1:])], None
+                        else:
+                            r = t.roles[int(value[1:])]
+                            team, role = r.team, r.role
+                        self.edit_template(editing.add_week_type_off(s.template, key, team, role), None,
+                                           self.week_types_editor)
+                    ui.button(icon="add", on_click=lambda name=name, options=options, add_off=add_off: self.pick(
+                        f"Not needed on {name}", options, add_off)).props("flat dense round").tooltip(
+                        "Add a team or role").mark(f"add-off:{w}")
+                    ui.button(icon="delete", on_click=lambda key=key: self.edit_template(
+                        editing.remove_week_type(s.template, key), None, self.week_types_editor)).props(
+                        "flat dense round color=grey-7").tooltip(f"Remove {name}").mark(
+                        f"remove-week-type:{w}")
+            ui.button("Add week type", icon="add", on_click=lambda: self.edit_template(
+                editing.add_week_type(s.template), None, self.week_types_editor)).props("flat").mark("add-week-type")
+
+    @ui.refreshable_method
+    def constraints_editor(self) -> None:
+        t = self.s.template
+        if t is None:
+            return
         with ui.card().classes("w-full"):
             ui.label("Constraints").classes("text-h6")
             ui.label("Always applied: people only serve when available, only in roles they're on the teams "
-                     "list for, in at most one role a week, and never in a role switched off that week."
-                     ).classes("text-caption text-grey-7")
-            for heading, strength in (("Hard (never broken by the solver)", "HARD"),
-                                      ("Soft (avoided where possible; higher weight matters more)", "SOFT")):
-                items = [c for c in t.constraints if c.strength.value == strength]
+                     "list for, in at most one role a week, and never in a role switched off that week. "
+                     "Untick a constraint to leave it out without deleting it.").classes("text-caption text-grey-7")
+            for heading, strength in (("Hard (never broken by the solver)", Strength.HARD),
+                                      ("Soft (avoided where possible; a higher weight matters more)", Strength.SOFT)):
                 ui.label(heading).classes("text-subtitle1 q-mt-sm")
+                items = [(i, c) for i, c in enumerate(t.constraints) if c.strength is strength]
                 if not items:
                     ui.label("None.").classes("text-grey-7")
-                for c in items:
-                    with ui.row().classes("items-center gap-2"):
-                        ui.icon("check_circle" if c.enabled else "block",
-                                color="positive" if c.enabled else "grey")
-                        text = describe_constraint(c) + ("" if c.enabled else " (disabled)")
-                        ui.label(text).classes("" if c.enabled else "text-grey-6")
+                for i, c in items:
+                    self.constraint_row(i, c)
+                with ui.button(f"Add {strength.value.lower()} constraint", icon="add").props("flat").mark(
+                        f"add-constraint:{strength.value}"):
+                    with ui.menu():
+                        for rule in Rule:
+                            ui.menu_item(RULE_LABELS[rule], on_click=lambda rule=rule, strength=strength:
+                                         self.edit_template(editing.add_constraint(self.s.template, rule, strength),
+                                                            None, self.constraints_editor)).mark(
+                                f"add-rule:{strength.value}:{rule.value}")
+
+    def constraint_row(self, i: int, c) -> None:
+        s, t = self.s, self.s.template
+
+        def update(**changes) -> None:
+            self.edit_template(editing.update_constraint(s.template, i, **changes), None, self.constraints_editor)
+
+        with ui.row().classes("items-center gap-2" + ("" if c.enabled else " opacity-50")).mark(f"constraint:{i}"):
+            ui.checkbox(value=c.enabled, on_change=lambda e: update(enabled=e.value)).tooltip(
+                "Use this constraint").mark(f"enabled:{i}")
+            ui.label(RULE_LABELS[c.rule]).classes("font-medium")
+            choices = editing.scopes(t, c.rule)
+            if c.rule in (Rule.TEAM_FREQUENCY, Rule.ROLE_FREQUENCY, Rule.CONSECUTIVE):
+                current = (c.team, c.role)
+                if current not in choices:
+                    choices = [current, *choices]
+                options = {str(n): editing.scope_label(sc) for n, sc in enumerate(choices)}
+                if current not in editing.scopes(t, c.rule):
+                    options["0"] += " (not in the template)"
+                ui.select(options, value=str(choices.index(current)),
+                          on_change=lambda e, choices=choices: update(scope=choices[int(e.value)])).props(
+                    "dense outlined").classes("w-48").mark(f"scope:{i}")
+            if c.rule in editing.FREQUENCY_RULES:
+                if c.rule is Rule.TOTAL_FREQUENCY:
+                    ui.label("any role:")
+                ui.label("at most once every")
+                field = ui.number(value=c.per_weeks, min=1, step=1, format="%.0f").props("dense outlined").classes(
+                    "w-16").mark(f"per-weeks:{i}")
+                self.commit_on_blur(field, c.per_weeks, lambda v: update(per_weeks=v))
+                ui.label("weeks (on average)")
+            elif c.rule is Rule.CONSECUTIVE:
+                ui.label("not on two rota dates in a row")
+            else:
+                ui.label("people who asked to serve on the same or opposite weeks as someone")
+            ui.toggle({Strength.HARD.value: "Hard", Strength.SOFT.value: "Soft"}, value=c.strength.value,
+                      on_change=lambda e: update(strength=Strength(e.value))).props("dense no-caps").mark(
+                f"strength:{i}")
+            if c.strength is Strength.SOFT:
+                ui.label("weight")
+                field = ui.number(value=c.weight, min=1, step=1, format="%.0f").props("dense outlined").classes(
+                    "w-16").mark(f"weight:{i}")
+                self.commit_on_blur(field, c.weight, lambda v: update(weight=v))
+            ui.button(icon="delete", on_click=lambda: self.edit_template(
+                editing.remove_constraint(s.template, i), None, self.constraints_editor)).props(
+                "flat dense round color=grey-7").tooltip("Remove this constraint").mark(f"remove-constraint:{i}")
 
     # ----- Teams tab -----
 
     @ui.refreshable_method
-    def teams_view(self) -> None:
+    def teams_status(self) -> None:
+        self.file_buttons(TEAMS, "New teams list")
         self.loaded_line(TEAMS)
         self.issue_list(self.s.issues_for(TEAMS))
-        teams = self.s.teams
-        if teams is None:
-            ui.label("Upload a teams list to see who serves and which roles they can do. "
-                     "(Creating and editing it in the app is coming later.)").classes("text-grey-7")
+        if self.s.teams is None:
+            ui.label("Upload a teams list, or press New teams list to make one.").classes("text-grey-7")
+
+    def role_options(self, held: list[tuple[str, str]] = ()) -> tuple[dict[str, str], dict[str, tuple[str, str]]]:
+        """Select options for roles: the template's, plus any in ``held`` that aren't in it."""
+        labels: dict[str, str] = {}
+        roles: dict[str, tuple[str, str]] = {}
+        for team, role in editing.role_choices(self.s.template) + list(held):
+            key = f"{norm(team)}\x1f{norm(role)}"
+            if key not in roles:
+                roles[key] = (team, role)
+                labels[key] = f"{team} / {role}"
+        known = {(norm(t), norm(r)) for t, r in editing.role_choices(self.s.template)}
+        for key, (team, role) in roles.items():
+            if (norm(team), norm(role)) not in known:
+                labels[key] += " (not in the template)"
+        return labels, roles
+
+    @ui.refreshable_method
+    def people_tools(self) -> None:
+        s = self.s
+        if s.teams is None:
             return
-        people = people_roles(teams)
-        rows = [
-            {"id": i, "name": name, "roles": "; ".join(f"{team} ({', '.join(roles)})" for team, roles in groups)}
-            for i, (name, groups) in enumerate(people)
-        ]
-        columns = [
-            {"name": "name", "label": "Name", "field": "name", "align": "left", "sortable": True},
-            {"name": "roles", "label": "Teams and roles", "field": "roles", "align": "left"},
-        ]
-        table = ui.table(rows=rows, columns=columns, title=f"{len(people)} people").props("dense flat bordered")
-        table.classes("w-full").mark("people-table")
-        with table.add_slot("top-right"):
-            ui.input(placeholder="Search").props("dense clearable").bind_value(table, "filter")
+        if s.template is None or not s.template.roles:
+            ui.label("Load or create a template on the Config tab: the roles people can do come from it."
+                     ).classes("text-orange-9")
+        labels, roles = self.role_options()
+        with ui.row().classes("items-center gap-2"):
+            name = ui.input("New person's name").props("dense outlined").classes("w-56").mark("new-person-name")
+            role = ui.select(labels, label="First role", with_input=True).props("dense outlined").classes(
+                "w-64").mark("new-person-role")
+
+            def add() -> None:
+                if role.value is None:
+                    self.notify("Choose a role for them too: everyone on the list needs at least one.", "warning")
+                    return
+                team_name, role_name = roles[role.value]
+                added = name.value.strip()
+                if self.edit(lambda: s.update(teams=editing.add_person(s.teams, added, team_name, role_name)),
+                             self.people_list):
+                    name.value = ""
+                    self.notify(f"Added {added}", "positive")
+            ui.button("Add person", icon="person_add", on_click=add).mark("add-person")
+            ui.space()
+            ui.input(placeholder="Search", on_change=lambda: self.people_list.refresh()).props(
+                "dense clearable outlined").bind_value(self, "people_filter").classes("w-56").mark("people-search")
+
+    @ui.refreshable_method
+    def people_list(self) -> None:
+        s = self.s
+        if s.teams is None:
+            return
+        people = people_roles(s.teams)
+        search = norm(self.people_filter)
+        shown = [p for p in people if search in norm(p[0])
+                 or any(search in norm(t) or any(search in norm(r) for r in rs) for t, rs in p[1])]
+        ui.label(f"{len(people)} people" + (f", {len(shown)} shown" if len(shown) != len(people) else "")
+                 ).classes("text-subtitle1")
+        for name, _groups in shown:
+            held = editing.person_roles(s.teams, name)
+            labels, roles = self.role_options(held)
+            value = [f"{norm(t)}\x1f{norm(r)}" for t, r in held]
+            with ui.row().classes("items-center gap-2 w-full no-wrap").mark(marker("person", name)):
+                field = ui.input(value=name).props("dense outlined").classes("w-56").mark(marker("name", name))
+                self.commit_on_blur(field, name, lambda new, name=name: self.edit(
+                    lambda: s.update(teams=editing.rename_person(s.teams, name, new)), self.people_list))
+
+                def change(e, name=name, roles=roles) -> None:
+                    if not self.edit(lambda: s.update(teams=editing.set_person_roles(
+                            s.teams, name, [roles[k] for k in e.value]))):
+                        self.people_list.refresh()  # put the roles back
+                ui.select(labels, value=value, multiple=True, on_change=change).props(
+                    "dense outlined use-chips").classes("grow").mark(marker("roles", name))
+                ui.button(icon="delete", on_click=lambda name=name: self.edit(
+                    lambda: s.update(teams=editing.remove_person(s.teams, name)), self.people_list)).props(
+                    "flat dense round color=grey-7").tooltip(f"Remove {name}").mark(marker("remove-person", name))
 
     # ----- Rota tab -----
 

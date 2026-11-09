@@ -10,7 +10,7 @@ A tool for building Sunday rotas for a church. It handles:
 
 It runs in your web browser (a local NiceGUI app) or from the command line. See [`docs/plan.md`](docs/plan.md) for the full plan and project stages.
 
-> **Status:** early development. The command line works: `rota solve` (including starting from a partially filled rota) and `rota check`, with all input files validated. A basic GUI (`rota gui`) loads the files, generates the rota and saves it. Editing in the GUI is still to come.
+> **Status:** early development. The command line works: `rota solve` (including starting from a partially filled rota) and `rota check`, with all input files validated. The GUI (`rota gui`) creates, edits and saves the template and teams list, loads the unavailability data, generates the rota and saves it. Editing the rota itself in the GUI is still to come.
 
 ## Data files
 
@@ -159,8 +159,12 @@ Start the app in your web browser:
 
 The page has three tabs, one for each step:
 
-1. **Config**: upload the rota template. It shows the teams and roles (with how many people each role needs), the special week types, and the constraints, grouped as hard and soft.
-2. **Teams**: upload the teams list. It shows everyone and the roles they can do, with a search box.
+1. **Config**: upload the rota template, or press **New template** to start an empty one. Then edit it:
+   - **Teams and roles**: each team is on its own line, with its roles to the right. Click a team or role name to change it. A role needs one person until you press its **+** to give a number; press **+** again to make it a range (for example `4 - 5`: four needed, a fifth optional), or **-** to go back to a single number. Add roles with the **+** after a team's roles and teams with **Add team**; remove them with the cross or bin buttons.
+   - **Special week types**: name each one and choose the teams or roles that aren't needed on it.
+   - **Constraints**, grouped as hard and soft: choose the team or role each applies to and its number of weeks, switch it between hard and soft, and set a soft one's weight. Untick a constraint to leave it out without deleting it (it's saved with `enabled` set to `FALSE`). Add constraints with the **Add hard constraint** and **Add soft constraint** menus.
+   - Press **Save as CSV** to download the template.
+2. **Teams**: upload the teams list, or press **New teams list**. Each person is on one line with the roles they can do, chosen from the template's roles. Add someone by typing their name, choosing their first role and pressing **Add person**. Click a name to change it, use the roles box to add or remove roles, and the bin button to take someone off the list. A search box filters the list. Press **Save as CSV** to download it.
 3. **Rota**:
    - upload the unavailability file. This also sets the rota dates. (Making a Google Form for it comes in a later version.)
    - press **Generate empty rota**, or upload an existing rota whose names should be kept (as with `solve --rota`);
@@ -179,7 +183,9 @@ To load files at start, pass them as for `solve`:
 
 Other options: `--rota PARTIAL.csv` (a starting rota), `--port N` and `--no-browser`.
 
-Editing the template, teams list and rota in the app comes in later versions. For now, edit the CSV files in a spreadsheet and upload them again.
+Changes take effect straight away: the problems found in the template and teams list are listed at the top of their tabs (with the row each will be on in the saved file), and the Rota tab uses the edited versions. Renaming or removing a team or role also renames or removes it in the week types, constraints and teams list. A changed template or teams list is marked "changed, not saved yet" until you save it. Text and number fields take effect when you leave them or press Enter.
+
+Editing the rota itself in the app comes in a later version. For now, save it and edit the CSV in a spreadsheet, then upload it again.
 
 ## Running the tests
 

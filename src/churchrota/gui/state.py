@@ -5,6 +5,12 @@ unavailability), the problem they make when all three are valid, and the
 rota being worked on. It uses only the core: reading, validation, the solver
 and the checker. The NiceGUI page in ``app.py`` displays it.
 
+Editing: ``new_template``/``new_teams`` start empty ones, and ``update``
+takes a template or teams list changed with the functions in ``editing``. It
+writes it to CSV and reads it back, so it is checked exactly as an upload
+would be, then rebuilds the problem. ``edited`` records which of the two
+have changes not yet saved.
+
 Rotas: ``base`` is the rota the solver starts from (an empty rota or an
 uploaded one; its names are kept) and ``rota`` is the one on screen (the base,
 or the solver's result). Pressing Generate again starts from ``base`` again.
@@ -28,12 +34,22 @@ from ..constraints import (
     fill_counts,
     unfilled_required,
 )
-from ..csvio import read_rota, read_teams, read_template, read_unavailability, write_rota
+from ..csvio import (
+    csv_bytes,
+    read_rota,
+    read_teams,
+    read_template,
+    read_unavailability,
+    teams_rows,
+    template_rows,
+    write_rota,
+)
 from ..issues import DataError, Issue
 from ..models import OFF, ConstraintDef, Rota, Rule, Strength, TeamsList, Template, Unavailability, norm
 from ..problem import Problem
 from ..solver import PhaseResult, solve
-from ..validation import build_problem
+from ..validation import build_problem, check_teams, check_template
+from . import editing
 
 TEMPLATE, TEAMS, UNAVAILABILITY, ROTA = "template", "teams", "unavailability", "rota"
 
@@ -88,8 +104,12 @@ class Session:
     # Errors from reading each file, by kind (TEMPLATE, ...).
     file_errors: dict[str, list[Issue]] = field(default_factory=dict)
     # Errors from validating the three files together (cross-file checks).
+    # Before all three are loaded, it holds the errors from checking the template
+    # (and the teams list against it) on their own, and ``input_warnings`` the warnings.
     problem_errors: list[Issue] = field(default_factory=list)
+    input_warnings: list[Issue] = field(default_factory=list)
     problem: Problem | None = None
+    edited: set[str] = field(default_factory=set)  # TEMPLATE / TEAMS with unsaved changes
 
     base: Rota | None = None
     rota: Rota | None = None
@@ -116,16 +136,75 @@ class Session:
             self.file_errors[kind] = e.issues
             raise
         self.file_errors.pop(kind, None)
+        self.edited.discard(kind)
         setattr(self, kind, loaded)
         self._rebuild()
+
+    # ----- creating and editing the template and teams list -----
+
+    def new_template(self) -> None:
+        """Start a new, empty template (replacing the one loaded, if any)."""
+        self.update(template=editing.new_template())
+
+    def new_teams(self) -> None:
+        """Start a new, empty teams list (replacing the one loaded, if any)."""
+        self.update(teams=editing.new_teams())
+
+    def update(self, template: Template | None = None, teams: TeamsList | None = None) -> None:
+        """Replace the template and/or teams list with edited ones, then rebuild the problem.
+
+        Each is written to CSV and read back, so it gets the same checks as an
+        uploaded file and its row numbers are those of the file it saves as.
+        """
+        for kind, obj, rows, reader, default in (
+            (TEMPLATE, template, template_rows, read_template, "template.csv"),
+            (TEAMS, teams, teams_rows, read_teams, "teams.csv"),
+        ):
+            if obj is None:
+                continue
+            loaded = read_upload(reader, csv_bytes(rows(obj)), Path(obj.source or default).name)
+            setattr(self, kind, loaded)
+            self.file_errors.pop(kind, None)
+            self.edited.add(kind)
+        self._rebuild()
+
+    def update_template(self, template: Template, teams: TeamsList | None = None) -> None:
+        """``update`` for a template edit that may have followed through to the teams list.
+
+        The teams list is only replaced (and marked edited) if its rows changed.
+        """
+        if teams is not None and self.teams is not None and teams.entries == self.teams.entries:
+            teams = None
+        self.update(template=template, teams=teams)
+
+    def csv_for(self, kind: str) -> bytes:
+        """The template or teams list as CSV, for saving."""
+        obj = getattr(self, kind)
+        if obj is None:
+            raise DataError(f"there is no {kind} to save")
+        return csv_bytes(template_rows(obj) if kind == TEMPLATE else teams_rows(obj))
+
+    def file_name(self, kind: str) -> str:
+        """The name to save a file as: the name it was loaded as, or the default."""
+        obj = getattr(self, kind, None)
+        return Path(getattr(obj, "source", None) or f"{kind}.csv").name
+
+    def mark_saved(self, kind: str) -> None:
+        self.edited.discard(kind)
 
     def _rebuild(self) -> None:
         """Rebuild the problem after an input changed, keeping the rota if it still fits."""
         old_base, old_rota = self.base, self.rota
-        self.problem, self.problem_errors, self.message = None, [], ""
+        self.problem, self.problem_errors, self.input_warnings, self.message = None, [], [], ""
         self.base = self.rota = None
         self.solved, self.phases = False, []
         if not (self.template and self.teams and self.unavailability):
+            # Check what can be checked without all three, so edits show their problems at once.
+            issues = check_template(self.template) if self.template else []
+            if self.template and self.teams:
+                issues += check_teams(self.teams, self.template)
+            self.problem_errors = [i for i in issues if i.is_error]
+            self.input_warnings = [i for i in issues if not i.is_error]
             return
         try:
             self.problem = build_problem(self.template, self.teams, self.unavailability)
@@ -250,7 +329,7 @@ class Session:
         if kind == ROTA:
             return self.rota_warnings
         source = getattr(getattr(self, kind, None), "source", None)
-        issues = self.problem_errors + (self.problem.warnings if self.problem else [])
+        issues = self.problem_errors + (self.problem.warnings if self.problem else self.input_warnings)
         return [i for i in issues if i.file == source]
 
 

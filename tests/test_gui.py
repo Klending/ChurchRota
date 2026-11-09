@@ -44,9 +44,8 @@ def test_loaded_files_are_shown_on_their_tabs():
         await user.should_see("Teams and roles")
         await user.should_see("Explorers")
         await user.should_see("Loaded: teams.csv")
-        people = user.find(marker="people-table").elements.pop()
-        assert any(row["name"] == "Aaron Carver" and "Explorers (Helper, Lead)" in row["roles"]
-                   for row in people.rows)
+        roles = user.find(marker="roles:Aaron_Carver").elements.pop()
+        assert sorted(roles.options[v] for v in roles.value) == ["Explorers / Helper", "Explorers / Lead"]
         await user.should_see("rota dates")
         await user.should_see(marker="generate")
 
@@ -71,5 +70,146 @@ def test_generate_shows_the_rota_and_save_downloads_it():
         user.find(marker="save").click()
         response = await user.download.next()
         assert response.content == session.rota_csv()
+
+    run_page(session, script)
+
+
+# ----- editing the template and teams list -----
+
+
+def test_create_a_template_and_teams_list_from_scratch():
+    session = Session()
+
+    async def script(user):
+        user.find(marker="new-template").click()
+        await user.should_see("No teams yet.")
+        user.find(marker="add-team").click()
+        await user.should_see(marker="team:0")  # markers number the teams and roles
+        user.find(marker="team:0").clear().type("Kids").trigger("blur")
+        assert session.template.team_names() == ["Kids"]
+        await user.should_see(marker="unsaved-template")  # the page is refreshed in the background
+
+        # Role: rename, then + for a number, + again for a range.
+        user.find(marker="role:0").clear().type("Leader").trigger("keydown.enter")
+        assert session.template.roles[0].role == "Leader"
+        await user.should_see(marker="plus:0")
+        user.find(marker="plus:0").click()
+        await user.should_see(marker="count:0")
+        user.find(marker="count:0").clear().type("2").trigger("blur")
+        assert (session.template.roles[0].min_people, session.template.roles[0].max_people) == (2, 2)
+        await user.should_see(marker="range:0")
+        user.find(marker="range:0").click()
+        assert session.template.roles[0].max_people == 3
+        user.find(marker="add-role:0").click()
+        assert [r.role for r in session.template.roles] == ["Leader", "New role"]
+
+        # A constraint, from the hard group's menu; then disable it.
+        await user.should_see(marker="max:0")
+        user.find(marker="add-rule:HARD:TEAM_FREQUENCY").click()
+        c = session.template.constraints[0]
+        assert (c.team, c.per_weeks, c.enabled) == ("Kids", 4, True)
+        await user.should_see(marker="per-weeks:0")
+        user.find(marker="per-weeks:0").clear().type("3").trigger("blur")
+        assert session.template.constraints[0].per_weeks == 3
+        user.find(marker="enabled:0").click()
+        assert session.template.constraints[0].enabled is False
+
+        # A week type switching off the team, chosen in the dialog.
+        user.find(marker="add-week-type").click()
+        await user.should_see(marker="add-off:0")
+        user.find(marker="add-off:0").click()
+        user.find(marker="pick-select").elements.pop().value = "t0"
+        user.find(marker="pick-ok").click()
+        assert [(o.team, o.role) for o in session.template.week_types["new week type"][1]] == [("Kids", None)]
+
+        user.find(marker="save-template").click()
+        response = await user.download.next()
+        assert response.content == session.csv_for(TEMPLATE)
+        assert TEMPLATE not in session.edited
+
+        # Teams list: add a person with a role, then give them another.
+        user.find("Teams").click()
+        user.find(marker="new-teams").click()
+        await user.should_see(marker="new-person-name")
+        user.find(marker="new-person-name").type("Zoe Quill")
+        roles = user.find(marker="new-person-role").elements.pop()
+        roles.value = next(k for k, label in roles.options.items() if label == "Kids / Leader")
+        assert len(roles.options) == 2
+        user.find(marker="add-person").click()
+        await user.should_see(marker="person:Zoe_Quill")
+        assert session.teams.people["zoe quill"].roles == {("kids", "leader")}
+        select = user.find(marker="roles:Zoe_Quill").elements.pop()
+        select.value = list(select.options)  # both roles
+        assert session.teams.people["zoe quill"].roles == {("kids", "leader"), ("kids", "new role")}
+        user.find(marker="save-teams").click()
+        response = await user.download.next()
+        assert response.content.decode().splitlines() == [
+            "name,team,role", "Zoe Quill,Kids,Leader", "Zoe Quill,Kids,New role"]
+
+    run_page(session, script)
+
+
+def test_refused_edits_are_explained_and_undone():
+    session = example_session()
+
+    async def script(user):
+        user.find(marker="team:0").clear().type("Music").trigger("blur")
+        await user.should_see("There is already a team called Music.")
+        assert user.find(marker="team:0").elements.pop().value == "Tech"
+        assert "Tech" in session.template.team_names()
+
+        user.find("Teams").click()
+        select = user.find(marker="roles:Aaron_Carver").elements.pop()
+        select.value = []
+        await user.should_see("needs at least one role")
+        assert session.teams.people["aaron carver"].roles == {("explorers", "helper"), ("explorers", "lead")}
+
+    run_page(session, script)
+
+
+def test_renaming_a_team_updates_the_teams_list_and_keeps_the_rota_working():
+    session = example_session()
+
+    async def script(user):
+        user.find(marker="team:5").clear().type("Voyagers").trigger("blur")
+        assert session.problem is not None
+        assert ("voyagers", "lead") in session.teams.people["aaron carver"].roles
+        assert session.edited == {TEMPLATE, TEAMS}
+        user.find("Teams").click()
+        await user.should_see("Voyagers / Lead")
+        roles = user.find(marker="roles:Aaron_Carver").elements.pop()
+        assert sorted(roles.options[v] for v in roles.value) == ["Voyagers / Helper", "Voyagers / Lead"]
+        user.find("Rota").click()
+        await user.should_see(marker="generate")
+
+    run_page(session, script)
+
+
+def test_removing_a_team_asks_first():
+    session = example_session()
+
+    async def script(user):
+        user.find(marker="remove-team:6").click()
+        await user.should_see("Remove the team Pathfinders?")
+        assert "Pathfinders" in session.template.team_names()
+        user.find(marker="confirm").click()
+        assert "Pathfinders" not in session.template.team_names()
+        assert not any(e.team == "Pathfinders" for e in session.teams.entries)
+        assert session.problem is not None
+
+    run_page(session, script)
+
+
+def test_new_template_replaces_a_loaded_one_after_confirming():
+    session = example_session()
+
+    async def script(user):
+        user.find(marker="new-template").click()
+        await user.should_see("Start a new, empty rota template?")
+        user.find(marker="confirm").click()
+        assert session.template.roles == []
+        await user.should_see("No teams yet.")
+        # The teams list no longer fits the (empty) template.
+        assert session.problem is None and session.problem_errors
 
     run_page(session, script)
