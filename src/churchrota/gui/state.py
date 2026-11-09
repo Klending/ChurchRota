@@ -172,6 +172,23 @@ class Session:
         setattr(self, kind, loaded)
         self._rebuild()
 
+    def use_unavailability(self, data: Unavailability, name: str = "unavailability.csv") -> None:
+        """Load unavailability data made in the app (from the Google Form), marked as not saved.
+
+        It goes through CSV, so it gets the same checks as an uploaded file.
+        """
+        self.load(UNAVAILABILITY, data=csv_bytes(unavailability_rows(data)), name=name)
+        self.edited.add(UNAVAILABILITY)
+
+    def person_names(self) -> list[str]:
+        """Everyone on the teams list, as spelt there."""
+        return [p.name for p in self.teams.people.values()] if self.teams else []
+
+    def week_types_by_date(self) -> dict[date, str]:
+        """The special weeks marked in the loaded unavailability data."""
+        u = self.unavailability
+        return {rd.date: rd.week_type for rd in u.dates if rd.week_type} if u else {}
+
     # ----- creating and editing the template and teams list -----
 
     def new_template(self) -> None:

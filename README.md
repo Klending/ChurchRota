@@ -34,7 +34,7 @@ On first run, the launcher:
 
 1. gets [uv](https://docs.astral.sh/uv/), a tool that sets up Python environments. It uses `uv` if it's already installed, otherwise it downloads it into the `.uv` folder;
 2. uses uv to create a virtual environment in `.venv` with Python 3.11 to 3.14, downloading Python into `.uv/python` if your computer doesn't have a suitable one;
-3. installs the app and its dependencies (mainly Google OR-Tools and NiceGUI) into `.venv`.
+3. installs the app and its dependencies (mainly Google OR-Tools, NiceGUI and Google's API client) into `.venv`.
 
 This takes a minute or so. After that it starts straight away. Nothing is installed outside the repository folder, apart from uv's download cache, and the launcher doesn't change your `PATH` or shell settings. It reinstalls the app automatically if `pyproject.toml` changes.
 
@@ -166,7 +166,7 @@ The page has three tabs, one for each step:
    - Press **Save as CSV** to download the template.
 2. **Teams**: upload the teams list, or press **New teams list**. Each person is on one line with the roles they can do, chosen from the template's roles. Add someone by typing their name, choosing their first role and pressing **Add person**. Click a name to change it, use the roles box to add or remove roles, and the bin button to take someone off the list. A search box filters the list. Press **Save as CSV** to download it.
 3. **Rota**:
-   - upload the unavailability file. This also sets the rota dates. (Making a Google Form for it comes in a later version.)
+   - get the unavailability data: either upload an unavailability file, or make a Google Form and fetch its answers (see [Unavailability by Google Form](#unavailability-by-google-form)). This also sets the rota dates;
    - press **Generate empty rota**, or upload an existing rota whose names should be kept (as with `solve --rota`);
    - set the time limit and press **Generate**. The rota appears as a table, with dates across and one row per role slot. Unfilled required slots are red, empty optional slots are light grey, roles not needed that week show `-`, pinned names (kept when you generate) are bold, and cells that break a hard constraint are outlined in red;
    - below the table, a summary shows the same things as `rota check`: slots filled, unfilled required slots, broken constraints, soft penalties and warnings;
@@ -198,6 +198,34 @@ You are never stopped from breaking a constraint. After each change a message sa
 
 Click a date in the table's header row to mark that Sunday as a special week (one of the week types defined on the Config tab, such as an All-Age service) or back to a normal week. The week type shows in red under the date, and the roles it switches off show `-` and are left out when you generate. Names the solver had put in those cells are removed; pinned names are kept (and flagged as breaking a hard constraint) so you can decide what to do with them. Week types start from the `week_type` column of the unavailability file's DATE rows, and the rota CSV can't hold them, so to keep a change press **Save unavailability CSV** (under the unavailability file) and upload that file next time.
 
+#### Unavailability by Google Form
+
+This needs the one-off [Google Form setup](#google-form-setup) below.
+
+1. On the Rota tab, press **Sign in with Google**. A Google sign-in page opens in your browser; choose your account and allow access (see the note below about the "unverified app" warning). The app then shows who is signed in. You stay signed in between sessions; **Sign out** makes the app forget your sign-in.
+2. Press **Create unavailability form**. Choose the rota dates: set the first and last Sunday and press **Every Sunday**, then remove single dates (the cross on each) or add others. If an unavailability file is loaded, its dates are the starting point. Give the form a title and press **Create form**.
+3. The app shows two links: **Link to share** (send it to everyone on the rota) and **See the answers / edit the form** (opens the form in Google Forms, which you can change there, for example to stop accepting answers). The form asks for each person's name (a list of everyone on the teams list, or typed if not listed), the Sundays they can't serve, and optionally someone to serve with on the same or different weeks.
+4. When the answers are in (days or weeks later: the app remembers the form), press **Get unavailability data**. The answers become the unavailability data, marked "changed, not saved yet": press **Save unavailability CSV** to keep a copy. If someone answered more than once, their latest answer counts. Names typed in are matched to the teams list ignoring case; anyone not on it is listed as a warning and ignored until you add them on the Teams tab. Special Sundays you've marked on the rota are kept. You can fetch again whenever you like.
+
+Pressing **Create unavailability form** again replaces the remembered form with a new one (after asking). The old form stays in your Google Drive, but the app can't fetch its answers any more.
+
+The sign-in and the form's details are kept in `.rota_settings.json` in the app folder. It holds your Google sign-in, so don't share it; git ignores it. Delete it to start afresh.
+
+## Google Form setup
+
+Creating the form uses the Google Forms API, which needs a Google Cloud project with your own OAuth client. You do this once (it's free):
+
+1. Go to the [Google Cloud console](https://console.cloud.google.com/) and create a project (for example "Church Rota").
+2. Under **APIs & Services > Library**, find **Google Forms API** and press **Enable**.
+3. Under **APIs & Services > OAuth consent screen** (called **Google Auth Platform** in newer consoles):
+   - choose **External** as the user type, and fill in the app name and your email address;
+   - under **Data access** (or **Scopes**), add the scope `https://www.googleapis.com/auth/drive.file` ("See, edit, create and delete only the specific Google Drive files you use with this app"). The app also asks for your email address (`openid` and `.../auth/userinfo.email`) to show who is signed in; those need no setup;
+   - under **Audience** (or **Publishing status**), press **Publish app** to put it **In production**. In "Testing" mode Google withdraws the sign-in after 7 days, which is too short for a form that runs for weeks. You don't need to submit it for verification.
+4. Under **APIs & Services > Credentials** (or **Clients**), create an **OAuth client ID** of type **Desktop app**, then download its JSON file.
+5. Put that file in the app folder (next to `rota` and `rota.bat`). Its name starts `client_secret_`; the app finds it automatically as long as there's only one such file. You can also rename it `google_client.json`.
+
+When you first sign in, Google shows **"Google hasn't verified this app"**. That's expected, because the app is your own: press **Advanced**, then **Go to Church Rota (unsafe)** / **Continue**, and allow access. The app can only see the forms it created itself, not the rest of your Google Drive.
+
 ## Running the tests
 
 Install the test dependencies into the app's virtual environment (run `./rota` once first so that `.venv` exists), then run pytest:
@@ -207,4 +235,4 @@ Install the test dependencies into the app's virtual environment (run `./rota` o
 .venv/bin/python -m pytest
 ```
 
-On Windows, use `.venv\Scripts\python.exe` instead of `.venv/bin/python`. The end-to-end tests solve the example data, so the whole suite takes about a minute. The GUI tests (`tests/test_gui.py`) use NiceGUI's simulated user, so they don't need a browser.
+On Windows, use `.venv\Scripts\python.exe` instead of `.venv/bin/python`. The end-to-end tests solve the example data, so the whole suite takes about a minute. The GUI tests (`tests/test_gui.py`) use NiceGUI's simulated user, so they don't need a browser. The Google Form tests (`tests/test_gform.py`) use a fake Forms API, so they need no Google account or network.

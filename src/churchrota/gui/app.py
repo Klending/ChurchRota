@@ -5,7 +5,8 @@ One page with three tabs, following the steps in ``docs/plan.md``:
 * **Config**: load or create the rota template, edit its teams, roles, week
   types and constraints, and save it.
 * **Teams**: load or create the teams list, edit who can do what, and save it.
-* **Rota**: load the unavailability data, start from an empty or uploaded
+* **Rota**: create the Google Form for unavailability and fetch its answers,
+  or load the unavailability data from a file, start from an empty or uploaded
   rota, run the solver, see the rota with unfilled cells flagged, edit and
   pin cells (with warnings of what an edit breaks), and save it.
 
@@ -18,11 +19,12 @@ from __future__ import annotations
 
 import socket
 import time
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from nicegui import events, run, ui
 
+from ..gform import GoogleError, GoogleForms
 from ..issues import DataError, Issue
 from ..models import Rule, Strength, norm
 from . import editing
@@ -79,8 +81,10 @@ def long_date(d: date) -> str:
 class RotaApp:
     """The page for one browser tab, displaying the shared ``Session``."""
 
-    def __init__(self, session: Session):
+    def __init__(self, session: Session, google: GoogleForms | None = None):
         self.s = session
+        self.g = google if google is not None else GoogleForms()
+        self.google_busy = ""  # what the Google part is doing ("" when idle)
         self.busy = False
         self.started = 0.0
         self.count_open: set[int] = set()  # roles needing 1 whose number field is shown (after pressing +)
@@ -627,9 +631,10 @@ class RotaApp:
         with ui.card().classes("w-full"):
             ui.label("1. Unavailability").classes("text-h6")
             with ui.row().classes("items-center gap-4"):
-                with ui.button("Create unavailability form", icon="assignment").props("outline"):
-                    ui.tooltip("Coming in a later version")
+                ui.button("Create unavailability form", icon="assignment", on_click=self.ask_create_form
+                          ).props("outline").mark("create-form")
                 self.uploader(UNAVAILABILITY)
+            self.google_panel()
             self.loaded_line(UNAVAILABILITY)
             if UNAVAILABILITY in s.edited:
                 def save_unavailability() -> None:
@@ -671,6 +676,209 @@ class RotaApp:
             if s.message:
                 ui.label(s.message).classes("text-orange-9")
             self.issue_list(s.issues_for(ROTA))
+
+    # ----- the Google Form -----
+
+    def google_panel(self) -> None:
+        """Google sign-in, the remembered form's links, and "Get unavailability data"."""
+        g = self.g
+        with ui.column().classes("gap-1 w-full"):
+            with ui.row().classes("items-center gap-2"):
+                ui.icon("account_circle", color="primary")
+                if g.signed_in:
+                    ui.label(f"Signed in to Google{' as ' + g.account if g.account else ''}.").mark("google-account")
+                    ui.button("Sign out", on_click=self.on_sign_out).props("flat dense").mark("google-sign-out")
+                else:
+                    ui.label("Not signed in to Google (needed for the form).")
+                    b = ui.button("Sign in with Google", icon="login", on_click=self.on_sign_in
+                                  ).props("outline dense").mark("google-sign-in")
+                    if self.google_busy:
+                        b.disable()
+            if self.google_busy:
+                with ui.row().classes("items-center gap-2"):
+                    ui.spinner(size="sm")
+                    ui.label(self.google_busy).classes("text-grey-8")
+            form = g.form
+            if form is not None:
+                with ui.card().classes("w-full q-pa-sm").props("flat bordered"):
+                    first, last = min(form.dates), max(form.dates)
+                    ui.label(f"Form: {form.title}").classes("font-medium").mark("form-title")
+                    ui.label(f"{len(form.dates)} dates, {long_date(first)} to {long_date(last)}"
+                             + (f"; created {form.created[:10]}" if form.created else "") + "."
+                             ).classes("text-caption text-grey-7")
+                    with ui.row().classes("items-center gap-4"):
+                        ui.link("Link to share (for people to fill in)", form.responder_uri, new_tab=True
+                                ).mark("form-share-link")
+                        ui.link("See the answers / edit the form", form.responses_uri, new_tab=True
+                                ).mark("form-edit-link")
+                    b = ui.button("Get unavailability data", icon="cloud_download", on_click=self.on_fetch
+                                  ).mark("get-unavailability")
+                    if self.google_busy or not g.signed_in:
+                        b.disable()
+                    ui.label("Loads everyone's latest answers as the unavailability data. You can do this as "
+                             "often as you like; special weeks marked on the rota are kept."
+                             ).classes("text-caption text-grey-7")
+
+    async def on_sign_in(self) -> None:
+        if self.google_busy:
+            return
+        try:
+            self.g.client_file()
+        except GoogleError as err:
+            self.notify(str(err), "negative")
+            return
+        self.google_busy = "Waiting for you to sign in to Google in the browser tab that has just opened..."
+        self.rota_inputs.refresh()
+        try:
+            account = await run.io_bound(self.g.sign_in)
+        except Exception as err:  # noqa: BLE001 - show any failure
+            self.notify(str(err), "negative")
+        else:
+            self.notify(f"Signed in to Google{' as ' + account if account else ''}", "positive")
+        finally:
+            self.google_busy = ""
+        with self.root:
+            self.rota_inputs.refresh()
+
+    def on_sign_out(self) -> None:
+        self.g.sign_out()
+        self.rota_inputs.refresh()
+
+    def ask_create_form(self) -> None:
+        if self.google_busy:
+            return
+        if not self.g.signed_in:
+            self.notify("Sign in with Google first (the button below).", "warning")
+            return
+        form = self.g.form
+        if form is None:
+            self.form_dialog()
+        else:
+            self.confirm(f"Start a new form? The app will forget \"{form.title}\" (it stays in your Google "
+                         "Drive, but its answers can't be fetched from here any more).", self.form_dialog,
+                         "Start new form")
+
+    def initial_form_dates(self) -> list[date]:
+        """The loaded unavailability's dates, or the next 13 Sundays."""
+        u = self.s.unavailability
+        if u is not None and u.dates:
+            return sorted(rd.date for rd in u.dates)
+        today = date.today()
+        first = today + timedelta(days=(6 - today.weekday()) % 7 or 7)
+        return [first + timedelta(weeks=i) for i in range(13)]
+
+    def form_dialog(self) -> None:
+        """Ask for the rota dates (and a title), then create the form."""
+        dates: list[date] = self.initial_form_dates()
+        self.dialog.clear()
+        with self.dialog, ui.card().classes("w-[36rem] max-w-full"):
+            ui.label("Create unavailability form").classes("text-h6")
+            if self.s.teams is None:
+                ui.label("No teams list is loaded, so the form's name list will be empty: people will have "
+                         "to type their names.").classes("text-orange-9")
+            title = ui.input("Form title", value=f"Rota availability, {short_date(dates[0])} to "
+                             f"{long_date(dates[-1])}").classes("w-full").mark("form-title-input")
+            ui.label("Rota dates: fill in every Sunday between two dates, then add or remove single dates."
+                     ).classes("text-caption text-grey-7")
+            with ui.row().classes("items-end gap-2"):
+                start = ui.date_input("First Sunday", value=dates[0].isoformat()).classes("w-40")
+                end = ui.date_input("Last Sunday", value=dates[-1].isoformat()).classes("w-40")
+                ui.button("Every Sunday", on_click=lambda: fill()).props("outline dense")
+            with ui.row().classes("items-end gap-2"):
+                extra = ui.date_input("Another date").classes("w-40")
+                ui.button("Add", on_click=lambda: add()).props("outline dense")
+            chips = ui.row().classes("gap-1")
+            count = ui.label()
+
+            def show() -> None:
+                chips.clear()
+                with chips:
+                    for d in dates:
+                        ui.chip(short_date(d) + d.strftime(" %Y"), removable=True,
+                                on_value_change=lambda e, d=d: remove(d) if not e.value else None)
+                count.set_text(f"{len(dates)} dates")
+
+            def parse(value: str) -> date | None:
+                try:
+                    return date.fromisoformat(value.strip())
+                except (AttributeError, ValueError):
+                    self.notify(f"{value!r} isn't a date (use YYYY-MM-DD)", "warning")
+                    return None
+
+            def fill() -> None:
+                a, b = parse(start.value), parse(end.value)
+                if a is None or b is None:
+                    return
+                if b < a:
+                    a, b = b, a
+                if (b - a).days > 3 * 366:
+                    self.notify("That's more than three years of Sundays.", "warning")
+                    return
+                a += timedelta(days=(6 - a.weekday()) % 7)
+                dates[:] = [a + timedelta(weeks=i) for i in range((b - a).days // 7 + 1)]
+                show()
+
+            def add() -> None:
+                d = parse(extra.value)
+                if d is not None and d not in dates:
+                    dates.append(d)
+                    dates.sort()
+                    show()
+
+            def remove(d: date) -> None:
+                if d in dates:
+                    dates.remove(d)
+                show()
+
+            show()
+            with ui.row().classes("w-full justify-end"):
+                ui.button("Cancel", on_click=self.dialog.close).props("flat")
+                ui.button("Create form", on_click=lambda: self.on_create_form(title.value, list(dates))
+                          ).mark("form-create")
+        self.dialog.open()
+
+    async def on_create_form(self, title: str, dates: list[date]) -> None:
+        if not dates:
+            self.notify("Add at least one rota date.", "warning")
+            return
+        self.dialog.close()
+        self.google_busy = "Creating the form in Google Forms..."
+        self.rota_inputs.refresh()
+        try:
+            form = await run.io_bound(self.g.create_form, (title or "Rota availability").strip(), dates,
+                                      self.s.person_names())
+        except Exception as err:  # noqa: BLE001 - show any failure
+            self.notify(str(err), "negative")
+        else:
+            self.notify(f"Created the form \"{form.title}\". Share its link with everyone on the rota.",
+                        "positive")
+        finally:
+            self.google_busy = ""
+        with self.root:
+            self.rota_inputs.refresh()
+
+    async def on_fetch(self) -> None:
+        if self.google_busy:
+            return
+        self.google_busy = "Getting the answers from Google..."
+        self.rota_inputs.refresh()
+        try:
+            data, n = await run.io_bound(self.g.fetch_unavailability, self.s.person_names(),
+                                         self.s.week_types_by_date())
+            self.s.use_unavailability(data)
+        except DataError as err:
+            self.notify(f"The answers couldn't be used: {err}", "negative")
+        except Exception as err:  # noqa: BLE001 - show any failure
+            self.notify(str(err), "negative")
+        else:
+            self.notify(f"Loaded {n} answer{'s' if n != 1 else ''} ({len(data.person_rows)} people) as the "
+                        "unavailability data. Save it as CSV to keep a copy.", "positive")
+            if self.s.message:
+                self.notify(self.s.message, "warning")
+        finally:
+            self.google_busy = ""
+        with self.root:
+            self.refresh_all()
 
     def on_empty(self) -> None:
         self.s.new_empty_rota()
@@ -993,13 +1201,15 @@ def free_port(start: int = 8080, tries: int = 20) -> int:
     return start
 
 
-def start(session: Session | None = None, port: int | None = None, show: bool = True) -> None:
+def start(session: Session | None = None, port: int | None = None, show: bool = True,
+          google: GoogleForms | None = None) -> None:
     """Start the local server and open the browser. Blocks until stopped (Ctrl+C)."""
     session = session or Session()
+    google = google or GoogleForms()
     port = port or free_port()
     print(f"Church Rota is running at http://127.0.0.1:{port}  (press Ctrl+C to stop)")
     ui.run(
-        lambda: RotaApp(session).build(),
+        lambda: RotaApp(session, google).build(),
         host="127.0.0.1",
         port=port,
         title="Church Rota",

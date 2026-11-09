@@ -16,3 +16,7 @@ mytest/
 ~$*
 .~lock.*#
 *.swp
+
+# Google sign-in token and the current form (written by the app; holds secrets)
+.rota_settings.json
+.rota_settings.json.tmp
