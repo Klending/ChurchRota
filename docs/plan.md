@@ -32,7 +32,7 @@ To enable a midway stage in this project, it will also be possible to use the ba
 ## Architecture and running the app
 * Python 3.11 or later. Dependencies are declared in `pyproject.toml` and installed into a local virtual environment (`.venv`).
 * The solver uses **Google OR-Tools (the CP-SAT solver)**. The GUI uses **NiceGUI**.
-* The user should not need to know about Python environments. The repo provides a launcher script, `rota` (bash, for Linux/macOS) and `rota.bat` (Windows). On first run it creates `.venv` and installs dependencies; after that it just runs the app. The only prerequisite is an installed Python.
+* The user should not need to know about Python environments. The repo provides a launcher script, `rota` (bash, for Linux/macOS) and `rota.bat` (Windows). On first run it uses [uv](https://docs.astral.sh/uv/) (downloaded into the repo if not installed) to create `.venv` with a supported Python, downloading Python too if the machine has no suitable one, and installs dependencies; after that it just runs the app. There are no prerequisites beyond an internet connection on first run.
 * The code is a package (`churchrota`) split into a **core** (data models, CSV reading and writing, validation, constraint checking, solver) and **front ends** (CLI, GUI). The core must never import from a front end, so the GUI stages reuse the core unchanged.
 * Constraint definitions live in one place and are used both by the solver and by the rota checker (which reports which constraints a given rota breaks).
 

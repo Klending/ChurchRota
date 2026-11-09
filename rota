@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# Church Rota launcher (Linux/macOS).
+#
+# On first run it:
+#   1. finds uv (https://docs.astral.sh/uv/), or downloads it into .uv/,
+#   2. uses uv to create .venv with a supported Python (3.11 or later, see
+#      PY_RANGE), downloading one into .uv/python/ if the machine has none,
+#   3. installs the app and its dependencies into .venv.
+# After that it just runs the app. Nothing is installed outside this folder,
+# apart from uv's download cache.
+#
+# Set ROTA_PYTHON to the path of a particular Python 3.11+ to use that one.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+VENV="$ROOT/.venv"
+UVDIR="$ROOT/.uv"
+STAMP="$VENV/.rota-installed"
+# Python versions to use. The upper bound is the newest Python that all the
+# dependencies (notably OR-Tools) publish builds for; raise it when they catch up.
+PY_RANGE=">=3.11,<3.15"
+PY_REQUEST="${ROTA_PYTHON:-$PY_RANGE}"
+
+# Pythons uv downloads go here, so everything stays inside the project folder.
+export UV_PYTHON_INSTALL_DIR="$UVDIR/python"
+
+find_uv() {
+    if [ -x "$UVDIR/bin/uv" ]; then
+        echo "$UVDIR/bin/uv"
+    elif command -v uv >/dev/null 2>&1; then
+        command -v uv
+    else
+        return 1
+    fi
+}
+
+download_uv() {
+    echo "Downloading uv (used to set up Python) into $UVDIR ..." >&2
+    mkdir -p "$UVDIR/bin"
+    # The official installer, told to install into .uv/bin and not to touch
+    # shell profiles or PATH.
+    if command -v curl >/dev/null 2>&1; then
+        curl -LsSf https://astral.sh/uv/install.sh | UV_UNMANAGED_INSTALL="$UVDIR/bin" sh >&2 && return 0
+    elif command -v wget >/dev/null 2>&1; then
+        wget -qO- https://astral.sh/uv/install.sh | UV_UNMANAGED_INSTALL="$UVDIR/bin" sh >&2 && return 0
+    fi
+    # Fallback: any Python with pip can fetch uv into .uv (not into that Python).
+    local py
+    for py in python3 python; do
+        if command -v "$py" >/dev/null 2>&1 && "$py" -m pip --version >/dev/null 2>&1; then
+            "$py" -m pip install --quiet --target "$UVDIR" uv >&2 && return 0
+        fi
+    done
+    return 1
+}
+
+uv_bin() {
+    local uv
+    if uv="$(find_uv)"; then
+        echo "$uv"
+        return 0
+    fi
+    if download_uv && [ -x "$UVDIR/bin/uv" ]; then
+        echo "$UVDIR/bin/uv"
+        return 0
+    fi
+    echo "Couldn't download uv, which Church Rota uses to set up Python." >&2
+    echo "Check your internet connection, or install uv yourself:" >&2
+    echo "  https://docs.astral.sh/uv/getting-started/installation/" >&2
+    return 1
+}
+
+if [ ! -x "$VENV/bin/python" ]; then
+    UV="$(uv_bin)" || exit 1
+    echo "First run: creating a virtual environment with Python $PY_REQUEST ..." >&2
+    if ! "$UV" venv --quiet --seed --python "$PY_REQUEST" "$VENV" >&2; then
+        rm -rf "$VENV"
+        echo "Couldn't create the virtual environment with Python $PY_REQUEST." >&2
+        exit 1
+    fi
+fi
+
+hash_file() {
+    "$VENV/bin/python" -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$1"
+}
+
+WANT="$(hash_file "$ROOT/pyproject.toml")"
+HAVE="$(cat "$STAMP" 2>/dev/null || true)"
+if [ "$WANT" != "$HAVE" ]; then
+    echo "Installing Church Rota and its dependencies (this can take a minute) ..." >&2
+    if UV="$(find_uv)"; then
+        install=("$UV" pip install --quiet --python "$VENV/bin/python" -e "$ROOT")
+    else
+        install=("$VENV/bin/python" -m pip install --quiet -e "$ROOT")
+    fi
+    if ! "${install[@]}" >&2; then
+        # Start again from scratch next time rather than keep a broken environment.
+        rm -rf "$VENV"
+        echo "Installing the dependencies failed (see above). Check your internet connection" >&2
+        echo "and run the command again." >&2
+        exit 1
+    fi
+    echo "$WANT" > "$STAMP"
+fi
+
+exec "$VENV/bin/python" -m churchrota "$@"

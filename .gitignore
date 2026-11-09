@@ -1,2 +1,18 @@
 # Real source data containing personal information - do not commit
 example/MasterRota*.csv
+
+# Python
+.venv/
+.uv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+
+# Your own rotas and data (may contain real names). example/*.csv stay tracked.
+/*.csv
+mytest/
+
+# Spreadsheet lock files and editor swap files
+~$*
+.~lock.*#
+*.swp

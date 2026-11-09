@@ -1,0 +1,151 @@
+"""Data models for templates, teams lists, unavailability data and rotas.
+
+Names of people, teams, roles and week types are matched after trimming
+whitespace and ignoring case (see ``example/README.md``). ``norm`` gives the
+key used for matching; the original spelling is kept for display.
+"""
+
+from __future__ import annotations
+
+import enum
+from dataclasses import dataclass, field
+from datetime import date
+
+
+def norm(text: str | None) -> str:
+    """Matching key for a name: surrounding whitespace removed, case ignored."""
+    return (text or "").strip().casefold()
+
+
+RoleKey = tuple[str, str]  # (normalised team, normalised role)
+
+
+class Rule(enum.Enum):
+    TEAM_FREQUENCY = "TEAM_FREQUENCY"
+    ROLE_FREQUENCY = "ROLE_FREQUENCY"
+    TOTAL_FREQUENCY = "TOTAL_FREQUENCY"
+    CONSECUTIVE = "CONSECUTIVE"
+    PAIRING = "PAIRING"
+
+
+class Strength(enum.Enum):
+    HARD = "HARD"
+    SOFT = "SOFT"
+
+
+class LinkType(enum.Enum):
+    SAME = "SAME"
+    OPPOSITE = "OPPOSITE"
+
+
+@dataclass(frozen=True)
+class RoleDef:
+    team: str
+    role: str
+    min_people: int
+    max_people: int
+
+    @property
+    def key(self) -> RoleKey:
+        return (norm(self.team), norm(self.role))
+
+    @property
+    def label(self) -> str:
+        return f"{self.team} / {self.role}"
+
+
+@dataclass(frozen=True)
+class WeekTypeOff:
+    """One thing switched off by a week type: a whole team (role is None) or one role."""
+
+    team: str
+    role: str | None
+
+
+@dataclass(frozen=True)
+class ConstraintDef:
+    """A CONSTRAINT row of the template."""
+
+    rule: Rule
+    team: str | None
+    role: str | None
+    per_weeks: int | None
+    strength: Strength
+    weight: int
+    enabled: bool = True
+
+
+@dataclass
+class Template:
+    roles: list[RoleDef]
+    # normalised week type name -> (display name, things switched off)
+    week_types: dict[str, tuple[str, list[WeekTypeOff]]] = field(default_factory=dict)
+    constraints: list[ConstraintDef] = field(default_factory=list)
+
+    def team_names(self) -> list[str]:
+        """Team display names in template order."""
+        seen: dict[str, str] = {}
+        for r in self.roles:
+            seen.setdefault(norm(r.team), r.team)
+        return list(seen.values())
+
+
+@dataclass
+class Person:
+    name: str
+    roles: set[RoleKey] = field(default_factory=set)
+
+
+@dataclass
+class TeamsList:
+    # normalised name -> Person
+    people: dict[str, Person] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class RotaDate:
+    date: date
+    week_type: str | None = None
+
+
+@dataclass
+class Response:
+    """A PERSON row of the unavailability file."""
+
+    name: str
+    unavailable: set[date] = field(default_factory=set)
+    linked_with: str | None = None
+    link_type: LinkType | None = None
+
+
+@dataclass
+class Unavailability:
+    dates: list[RotaDate]
+    # normalised name -> Response
+    responses: dict[str, Response] = field(default_factory=dict)
+
+
+OFF = "-"  # rota cell value for a role not needed that week
+
+
+@dataclass(frozen=True)
+class SlotRow:
+    team: str
+    role: str
+    slot: int
+
+    @property
+    def role_key(self) -> RoleKey:
+        return (norm(self.team), norm(self.role))
+
+
+@dataclass
+class Rota:
+    """Grid of rows (team, role, slot) by date. Cells hold a name, "" or OFF."""
+
+    dates: list[date]
+    rows: list[SlotRow]
+    cells: dict[tuple[int, date], str] = field(default_factory=dict)
+
+    def get(self, row: int, d: date) -> str:
+        return self.cells.get((row, d), "")
