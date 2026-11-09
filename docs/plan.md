@@ -8,83 +8,138 @@ The purpose of this app is to simplify creation of rotas for our church. It will
 * Solving a valid rota
 * Editing of a rota before publishing
 
+## Reference documents
+* **`example/README.md`** defines the four CSV file formats (template, teams, unavailability, rota) and records the decisions made about them. It is **normative**: where this plan and that file disagree, that file wins, and the plan should be corrected.
+* **`example/*.csv`** holds realistic example data (names are made up). Use it for development and tests.
+* **`CLAUDE.md`** holds coding conventions and the current project status.
+
 ## User experience
-The process for making a rota will be:
+The process for making a rota has these steps:
 1. Import the template, or create a new one. The template contains what teams exist, what roles exist in each team, and what constraints must be applied.
 2. Import the teams list, or create a new one. This is a list of all the people who serve, and which teams and roles they serve on.
 3. Edit each of the above as necessary, for example to create a new role, add a person to the teams list, or edit which roles they can do.
 4. Decide which dates the next rota can cover. This may also include setting special dates, for example an All-Age service, in which no children's groups are required.
-5. Create an unavailabilities form, which can be shared with people in the church to state which weeks they are unavailable. This stage may be done automatically through the generation of a Google form through the google form cli, or it may be done by the user manually, using whatever process they wish, and uploaded as a completed .csv file in the correct format.
+5. Create an unavailabilities form, which can be shared with people in the church to state which weeks they are unavailable. This may be done automatically by generating a Google Form, or the user may collect the data manually, using whatever process they wish, and upload it as a completed .csv file in the correct format.
 6. An optional step will be to upload a partially completed rota. For example there may be certain teams which the user would like to fill themselves, or they may have received new information meaning an existing rota needs significant changes.
-7. When unavailabilites have been uploaded, the app will be able to generate a valid rota using the information provided. It may be the case that it is not possible to fill all the gaps, in which case the app will fill as many as it can, and leave the remaining blank to allow the user to decide how best to proceed.
-8. It will then be possible for the user to manually edit the rota, either to put in people into gaps, or to swap people around for whatever reasons they need. They will not be constrained by the solver constraints, though they may be warned about what constraints they are breaking, if any, to help them make a judgement. 
+7. When unavailabilities have been uploaded, the app will be able to generate a valid rota using the information provided. It may be the case that it is not possible to fill all the gaps, in which case the app will fill as many as it can, and leave the remaining blank to allow the user to decide how best to proceed.
+8. It will then be possible for the user to manually edit the rota, either to put people into gaps, or to swap people around for whatever reasons they need. They will not be constrained by the solver constraints, though they will be warned about what constraints they are breaking, if any, to help them make a judgement.
 9. They will be able to save the final rota as a .csv.
 
-In order to make it as user friendly as possible, the app will have a gui that will walk the user through the process, in a way that is as intuitive as possible.
-To enable a midway stage in this project, it will also be possible to just use the backend with a command line interface. The command line interface will only perform stage 6 of the stages above. It will be provided 3 properly formed .csv files: template, teams and unavailabilites, and will create the rota for the user to manually edit in the editor of their choice.
+In order to make it as user friendly as possible, the app will have a GUI that will walk the user through the process, in a way that is as intuitive as possible.
 
-## Project stages
-The project will be completed in stages. I will provide example data to test with, the format of which should be considered normative. A modest number of unit tests should be created through out to ensure functionality.
-1. Create a SAT solver using the OR-SAT library, which can solve for the example data provided. Assume data is all correct, with no inconsistencies. This shall be usable through the CLI and only achieve stage 6 of the user experience.
-2. Add the ability to upload a partially completed rota, and solve without over-writing cells already filled.
-3. Complete CLI version, by adding checks for uploaded data for error or inconsistencies. (E.g. a person who appears twice in the team list) 
-4. Create the basic GUI, with ability to load in the template, teams list and unavailability data, run the solver to create the rota, and save the result.
-5. Add features to the GUI to create a new template and teams list, and edit the template and teams list (whether a new one just created, or one uploaded).
-6. Add features to manually edit the rota, including automatic warning of constraints an edit breaks. It should be possible to fix in certain people and then re-run the solver.
-7. Add ability to create unavailability form through Google Forms CLI.
+To enable a midway stage in this project, it will also be possible to use the backend through a command line interface (CLI). The CLI covers steps 6 and 7 above: it is given three properly formed .csv files (template, teams and unavailability), optionally a partially filled rota, and creates the rota for the user to edit manually in the editor of their choice.
+
+## Architecture and running the app
+* Python 3.11 or later. Dependencies are declared in `pyproject.toml` and installed into a local virtual environment (`.venv`).
+* The solver uses **Google OR-Tools (the CP-SAT solver)**. The GUI uses **NiceGUI**.
+* The user should not need to know about Python environments. The repo provides a launcher script, `rota` (bash, for Linux/macOS) and `rota.bat` (Windows). On first run it creates `.venv` and installs dependencies; after that it just runs the app. The only prerequisite is an installed Python.
+* The code is a package (`churchrota`) split into a **core** (data models, CSV reading and writing, validation, constraint checking, solver) and **front ends** (CLI, GUI). The core must never import from a front end, so the GUI stages reuse the core unchanged.
+* Constraint definitions live in one place and are used both by the solver and by the rota checker (which reports which constraints a given rota breaks).
+
+### Command line interface
+```
+rota solve --template T.csv --teams TEAMS.csv --unavailability U.csv
+           [--rota PARTIAL.csv] --output ROTA.csv [--time-limit SECONDS] [--seed N]
+rota check --template T.csv --teams TEAMS.csv --unavailability U.csv --rota ROTA.csv
+rota gui
+```
+* `solve` writes the rota CSV and prints a summary: unfilled required slots (by date, team and role), soft constraint penalties incurred, and any data warnings. Default time limit: 60 seconds. With the same inputs and the same `--seed`, results should be repeatable.
+* `check` (stage 3) prints every constraint the given rota breaks, without changing it.
+* `gui` (stage 4) starts the local NiceGUI server and opens the browser.
+* Exit code 0 on success (even if some slots are unfilled), non-zero for invalid input or errors.
 
 ## Constraints
-Please see section 1 of the GUI design for a list of constraints.
+The constraint types and their CSV representation are defined in `example/README.md`. In summary:
+
+Built-in (always hard, not listed in the template):
+* A person can only serve on a week they are available.
+* A person cannot serve in two roles in a given week.
+* A person can only serve in roles the teams list says they are eligible for.
+* A team or role switched off by a special week type is not filled that week.
+
+Configurable (each can be hard or soft, enabled or disabled, and there may be several of each):
+* **Team frequency**: on average at most once every N weeks on a given team.
+* **Role frequency**: on average at most once every N weeks in a given role.
+* **Total frequency**: on average at most once every N weeks in any role.
+* **No consecutive weeks**: discourages serving in two consecutive rota dates (consecutive in the rota's date list, regardless of the gap between them), optionally scoped to a team or role.
+* **Pairing**: people who asked to serve on the same weeks as, or opposite weeks to, one other person.
+
+"On average at most once every N weeks" means: with W rota dates on which that team/role is needed, at most ceil(W / N) assignments over the whole rota.
+
+### What the solver optimises
+* **Hard constraints are never violated.** Leaving a slot empty is always allowed, so the solver always produces a rota, even when the data makes a complete one impossible.
+* Objectives, in strict priority order:
+  1. **Fill required slots** (slots up to each role's `min_people`). Filling one more required slot always outweighs any amount of the lower priorities.
+  2. **Minimise soft constraint penalties**, using each constraint's weight. Pairing: for SAME, one penalty per week in which exactly one of the pair serves; for OPPOSITE, one penalty per week in which both serve. Consecutive: one penalty per back-to-back pair. Soft frequency: one penalty per assignment over the limit.
+  3. **Fairness**: spread assignments as evenly as possible among the people eligible for each team, taking their availability into account, so that nobody is used up to their limit while others are rarely used. (A suggested approach is to minimise the sum of squared assignment counts per person per team; the implementer may choose another if it works better.)
+  4. **Fill optional slots** (between `min_people` and `max_people`) only where this doesn't worsen the priorities above.
+
+### Partially filled rotas (stage 2 onwards)
+Names already in a rota passed to the solver are kept as they are. The solver fills only empty cells. Pre-filled assignments count towards that person's frequency limits and the other constraints. If a pre-filled name breaks a hard constraint (unavailable, not eligible, serving twice that week) or is not on the teams list, it is still kept, and a warning is printed.
+
+### Out of scope
+The following are known needs from real rotas but will **not** be implemented. Don't add workarounds for them:
+* Role-specific clashes between people (e.g. "not on music when their spouse is on PA").
+* A mix of men and women on a team.
+* Teams that rotate as fixed groups (e.g. Practicalities "team 1" to "team 5").
+* Specific instruments within the music team.
+* More than one pairing link per person, or preferences involving several people.
+* Per-person frequency overrides.
+
+## Project stages
+The project will be completed in stages, each by a fresh Claude instance. A modest number of unit tests should be created throughout to ensure functionality. At the end of every stage, all tests pass, the README's build and usage sections describe how to run what exists so far, and the status table in `CLAUDE.md` is updated.
+
+1. **Solver and CLI.** Create the package skeleton, launcher scripts, CSV loading for template, teams and unavailability, the CP-SAT model covering all constraints and objectives above, rota CSV output, and `rota solve`. Assume the input data is correct and consistent. Also build the shared constraint checker used by the solver summary.
+   *Done when:* `rota solve` on the example data produces a valid rota CSV within the default time limit, with no hard constraint broken. The summary is printed, and tests cover CSV loading, each constraint type on small hand-made cases, and an end-to-end solve of the example data.
+2. **Partial rotas.** Accept `--rota` with a partially filled rota and solve without overwriting filled cells, following the rules above.
+   *Done when:* tests show pre-filled cells are preserved, counted towards constraints, and that hard-constraint-breaking pre-fills produce warnings rather than errors.
+3. **Validation and `check`.** Validate all input files and report problems clearly, with file and row where possible. Add `rota check`. Checks include at least:
+   * Errors (stop): unreadable file or missing columns; unknown `record_type`, rule or strength values; a ROLE row with `max_people` < `min_people`; a CONSTRAINT referring to an unknown team or role; a teams row with an unknown team or role; a date that isn't valid; an unavailable date that isn't one of the rota dates; a DATE row with a week type not defined in the template; a rota CSV whose date columns or team/role/slot rows don't match the template and dates.
+   * Warnings (continue): duplicate rows in the teams list; a person in the unavailability file who isn't on the teams list (ignored until added); a link to someone not on the teams list (ignored); a link with a missing `link_type`; people on the teams list with no unavailability response (treated as always available); a role nobody is eligible for.
+   *Done when:* each check has a test, and `rota check` reports the constraints broken by a hand-edited rota.
+4. **Basic GUI.** `rota gui` with the tab layout below: load the template, teams list and unavailability data, run the solver, show the rota table, flag unfilled cells, and save the result.
+5. **Template and teams editing.** GUI features to create a new template and teams list, and edit them (whether newly created or uploaded), and save them as CSV.
+6. **Rota editing.** Edit the rota table in the GUI, with automatic warnings of the constraints an edit breaks (using the shared checker). It should be possible to fix certain people in place and then re-run the solver.
+7. **Google Form.** Create the unavailability form using the **Google Forms API**, and fetch its responses into the unavailability format. This needs a Google Cloud project and OAuth credentials, set up once by the user; document how. Store the form's ID and related details in a local settings file so the responses can be fetched in a later session, weeks after the form was created.
 
 ## GUI design
 The GUI will be created using NiceGUI, and visible in the browser using a local server, to enable portability.
 
-It will be organised through a series of tabs, representing stages of the process:
-1. Config: Upload, create, or edit a rota template. This will first show a list of teams vertically, with roles to the right of each one. Each role will have the option to add a number of people next to it by clicking a plus symbol (not adding a number assumes only one person is needed to do the role. Clicking it again will add the option to create a range. So it would look something like:
+It will be organised through a series of tabs, representing steps of the process:
+
+1. **Config**: Upload, create, or edit a rota template. This will first show a list of teams vertically, with roles to the right of each one. Each role will have the option to add a number of people next to it by clicking a plus symbol (not adding a number assumes only one person is needed to do the role). Clicking it again will add the option to create a range. So it would look something like:
 "Explorers : Lead +  Helpers 2 +"
 "Welcomers : Lead +  Helpers 4 - 5"
 Each field (team, role, number) will be editable. It will also be possible to add or remove teams, and add or remove roles.
 
-Underneath the teams information will be the constraints. There will be standard constraints which can be adjusted:
-* Average frequency someone should be on the rota per team (e.g. 1ce every 4 weeks: the 4 should be editable)
-* Average frequency someone should do a particular role (e.g. Only lead in explorers 1ce every 12 weeks)
-* Total frequency someone should be on the rota in any role (e.g. 1ce every 2 weeks (implies a person is on multiple teams).
-* People who have indicated they would prefer to be rota'd on same weeks as someone else. The context for this is that some couples prefer to serve on the same weeks as each other as it prevents them being unable to go away because one of them is always serving. On the other hand some couples to serve on opposite weeks, because they have children to look after and so, for example, one cannot be setting up the kitchen while the other is in band practice. 
-* Define special week types. For example "All age Sunday" in which certain teams can be switched off.
+   Underneath the teams information will be the constraints listed in the Constraints section above, plus the definition of special week types (e.g. "All Age Sunday", and which teams or roles are switched off in it). Each constraint shows which team/role it applies to and its adjustable numbers. It should be possible to add more constraints, or remove or disable them. They should be grouped as hard constraints and soft constraints. The soft constraints should come with a weighting number which can be adjusted up or down.
 
-It should be possible to add more of these constraints, or remove or disable them. The form of the constraints will be one of the above, with just which team/role and the numbers which are adjustable. They should be grouped as Hard constraints and soft constraints.The soft constraints should come with a weighting number which can be adjusted up or down.
+   The resulting template can then be saved as a .csv file.
 
-Not specified constraints will exist, such as:
-* A person can only serve on a week they are available.
-* A person cannot serve in two roles on a given week.
-* A person can only solve in roles the teams list says they are eligible for.
-
-The resulting template can then be saved as a .csv file.
-
-2. Teams: Upload, create or edit a teams list. This will be a list of people shown vertically, with which roles they are eligible for shown horizontally:
+2. **Teams**: Upload, create or edit a teams list. This will be a list of people shown vertically, with which roles they are eligible for shown horizontally:
 "Kristian Lending: Explorers (Lead, Helper), Welcomer (Helper)"
 
-It will be possible to add new people, or add or remove roles for a person. teams and roles available will be determined by the rota template in the config tab.
+   It will be possible to add new people, or add or remove roles for a person. Teams and roles available will be determined by the rota template in the Config tab.
 
-3. Rota: Get unavailability data and generate rota.
+3. **Rota**: Get unavailability data and generate rota.
 Initially this tab will be empty, with two options, either "Create unavailability form" or "Upload unavailability data".
 
-If "create unavailability form" is chosen then the user will be asked to input dates for the rota, and indicate if any of these are special sundays as defined in the config tab. When this is ready, the google form will be created and a link provided - one to share with others to fill in, one to view the resulting sheet. There will then be a "get unavailability data" button, which will retrieve the data. It must be somehow possible for knowledge of where to get this data from to persist between sessions, as it may be a few weeks between creating the form and grabbing the final data.
+   If "Create unavailability form" is chosen then the user will be asked to input dates for the rota, and indicate if any of these are special Sundays as defined in the Config tab. When this is ready, the Google Form will be created and two links provided: one to share with others to fill in, one to view the responses. There will then be a "Get unavailability data" button, which will retrieve the data. The location of the form must persist between sessions (see stage 7), as it may be a few weeks between creating the form and fetching the final data.
 
-"Upload unavailability data" simply allows the loading of a pre-filled .csv file. In this case, dates for the rota will be determined by the unavailability .csv.
+   "Upload unavailability data" simply allows the loading of a pre-filled .csv file. In this case, dates for the rota will be determined by the unavailability .csv.
 
-When unavailability data has been obtained, there will be a "generate empty rota" button and an "upload existing rota" button. Generate empty rota will create the rota but without allocating any names. "Upload existing rota" will allow a partially filled rota to be uploaded and displayed. 
+   When unavailability data has been obtained, there will be a "Generate empty rota" button and an "Upload existing rota" button. "Generate empty rota" will create the rota but without allocating any names. "Upload existing rota" will allow a partially filled rota to be uploaded and displayed.
 
-There will then be a Generate button, which will attempt to solve the rota, and present the user with a table of the result, with dates across the columns, roles down the rows, and one individual's name per cell. Where multiple people do a role this will fill multiple roles - i.e. if there are 4 welcomer helpers, then this will have 4 roles. Any cells which could not be filled will be flagged to the user.
+   There will then be a "Generate" button, which will attempt to solve the rota, and present the user with a table of the result, with dates across the columns, roles down the rows, and one individual's name per cell. Where multiple people do a role this will take multiple rows, i.e. if there are 4 welcomer helpers, then there will be 4 rows. Any cells which could not be filled will be flagged to the user.
 
-This table will be editable, with the ability to check its validity, however the user will not be prevented from breaking the constraints if they choose. It may be edited before the generate button is clicked to add in predecided allocations.
+   This table will be editable, with the ability to check its validity, however the user will not be prevented from breaking the constraints if they choose. It may be edited before the Generate button is clicked to add in predecided allocations.
 
-The final rota will be saveable as a .csv file.
+   The final rota will be saveable as a .csv file.
 
 ## Data collection
 Data collection will involve a form asking for the following data:
-* Name: This will be a dropdown of all the names currently on the teams list. It will include the option to add their name if it is not listed.
+* Name: This will be a dropdown of all the names currently on the teams list. It will include the option to add their name if it is not listed. (Such names are reported as a warning and ignored until the user adds them to the teams list.)
 * Unavailable dates: This will be a list of dates with the ability to tick those they are not available.
-* Link with another: This will be optional - if ticked, the person will be able to select another person from a dropdown (or specify a name, if not in the list) and click that they either want to be on the same week, or not on the same week.
+* Link with another: This will be optional. If ticked, the person will be able to select one other person from a dropdown (or specify a name, if not in the list) and choose whether they want to be on the same weeks or on opposite weeks.
 
-All this data will be stored in the unavailabilities csv file.
+All this data will be stored in the unavailability CSV file, in the format given in `example/README.md`.
