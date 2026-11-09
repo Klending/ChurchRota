@@ -26,7 +26,7 @@ from churchrota.gui.state import (
     role_count,
 )
 
-from conftest import DATES, EXAMPLE, TEMPLATE_HEADER, UNAVAIL_HEADER, date_row, person, role, week_type
+from conftest import DATES, EXAMPLE, TEMPLATE_HEADER, constraint, UNAVAIL_HEADER, date_row, person, role, week_type
 
 D = [date.fromisoformat(d) for d in DATES]
 
@@ -204,9 +204,25 @@ def test_cell_options_list_eligible_people_with_what_they_break():
     options = s.cell_options(0, D[0])  # Tech / Sound on the first date
     assert [c.name for c in options] == ["Bob", "Ann"]  # Cat isn't eligible; Ann breaks something, so last
     ann = options[1]
-    assert "Only on available weeks" in ann.breaks and "At most one role per week" in ann.breaks
-    assert "Only on available weeks" in ann.label
+    assert ann.breaks == ["unavailable this week", "already allocated this week"]
+    assert ann.label == "Ann (unavailable this week; already allocated this week)"
     assert options[0].breaks == [] and options[0].label == "Bob"
+
+
+def test_cell_options_explain_frequency_and_consecutive_in_plain_words():
+    s = Session(time_limit=5)
+    s.load(TEMPLATE, csv(T_CSV.decode().rstrip("\n"),
+                         constraint("ROLE_FREQUENCY", team="Tech", role="Sound", per_weeks=3),
+                         constraint("CONSECUTIVE", "SOFT", team="Tech", weight=5)), "t.csv")
+    s.load(TEAMS, TEAMS_CSV, "teams.csv")
+    s.load(UNAVAILABILITY, U_CSV, "u.csv")
+    s.new_empty_rota()
+    s.set_cell(0, D[0], "Bob")
+    bob = next(c for c in s.cell_options(0, D[1]) if c.name == "Bob")
+    assert bob.breaks == ["already at maximum as Tech / Sound this term (max 1)"]
+    assert bob.soft == ["serving on Tech the week before or after"]
+    assert bob.label.endswith("(already at maximum as Tech / Sound this term (max 1); "
+                              "best avoided: serving on Tech the week before or after)")
 
 
 def test_pins_survive_generate_and_unpinned_names_are_solved_again():

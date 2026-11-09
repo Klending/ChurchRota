@@ -206,6 +206,10 @@ class Constraint:
     def _strength_text(self) -> str:
         return "hard" if self.hard else f"soft, weight {self.weight}"
 
+    def reason(self, v: Violation, problem: Problem, name: str) -> str:
+        """A short reason, from the point of view of ``name``, for why ``v`` is broken."""
+        return self.description
+
 
 # ---------------------------------------------------------------------------
 # Built-in constraints (always hard)
@@ -215,6 +219,9 @@ class Constraint:
 @dataclass
 class Eligibility(Constraint):
     description: str = "Only eligible roles"
+
+    def reason(self, v, problem, name):
+        return "not on the teams list" if not problem.on_teams_list(norm(name)) else "not eligible for this role"
 
     def allows(self, problem, person, role, d):
         return problem.eligible(person, role)
@@ -236,6 +243,9 @@ class Eligibility(Constraint):
 class Availability(Constraint):
     description: str = "Only on available weeks"
 
+    def reason(self, v, problem, name):
+        return "unavailable this week"
+
     def allows(self, problem, person, role, d):
         return problem.available(person, d)
 
@@ -250,6 +260,9 @@ class Availability(Constraint):
 @dataclass
 class WeekTypeRule(Constraint):
     description: str = "Roles switched off by the week type"
+
+    def reason(self, v, problem, name):
+        return "role not needed this week"
 
     def allows(self, problem, person, role, d):
         return problem.active(role, d)
@@ -274,6 +287,9 @@ class WeekTypeRule(Constraint):
 @dataclass
 class OneRolePerWeek(Constraint):
     description: str = "At most one role per week"
+
+    def reason(self, v, problem, name):
+        return "already allocated this week"
 
     def add_to_model(self, m):
         for (person, d), items in m.by_person_date.items():
@@ -301,6 +317,15 @@ class Frequency(Constraint):
     scope: Scope = field(default_factory=Scope)
     per_weeks: int = 1
     limit: int = 0
+
+    def reason(self, v, problem, name):
+        if self.scope.team is None:
+            where = ""
+        elif self.scope.role is None:
+            where = f" on {self.scope.describe(problem)}"
+        else:
+            where = f" as {self.scope.describe(problem)}"
+        return f"already at maximum{where} this term (max {self.limit})"
 
     def check(self, ctx):
         counts: dict[str, list[date]] = defaultdict(list)
@@ -344,6 +369,10 @@ class Consecutive(Constraint):
 
     scope: Scope = field(default_factory=Scope)
 
+    def reason(self, v, problem, name):
+        where = "" if self.scope.team is None else f" on {self.scope.describe(problem)}"
+        return f"serving{where} the week before or after"
+
     def check(self, ctx):
         dates = ctx.problem.dates
         out = []
@@ -381,6 +410,15 @@ class Consecutive(Constraint):
 @dataclass
 class Pairing(Constraint):
     """Pairing links from the unavailability file: SAME or OPPOSITE weeks."""
+
+    def reason(self, v, problem, name):
+        others = [p for p in v.people if norm(p) != norm(name)] or list(v.people)
+        other = others[0] if others else "their partner"
+        keys = {norm(p) for p in v.people}
+        pair = next((p for p in problem.pairs if {p.a, p.b} == keys), None)
+        if pair is not None and pair.link_type is LinkType.OPPOSITE:
+            return f"{other} is serving this week (asked for opposite weeks)"
+        return f"{other} isn't serving this week (asked for the same weeks)"
 
     def check(self, ctx):
         out = []

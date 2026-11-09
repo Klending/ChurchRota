@@ -112,14 +112,15 @@ class Candidate:
     """Someone who could go in a rota cell, and what putting them there would break."""
 
     name: str
-    breaks: list[str]  # descriptions of the hard constraints it would break
+    breaks: list[str]  # plain reasons for the hard constraints it would break
     penalty: int  # how much it would add to the soft penalty total
+    soft: list[str] = field(default_factory=list)  # plain reasons for the soft constraints it would break
 
     @property
     def label(self) -> str:
-        notes = [f"breaks: {', '.join(self.breaks)}"] if self.breaks else []
-        if self.penalty:
-            notes.append(f"soft penalty +{self.penalty}")
+        notes = list(self.breaks)
+        if self.soft:
+            notes.append(f"best avoided: {', '.join(self.soft)}")
         return self.name + (f" ({'; '.join(notes)})" if notes else "")
 
 
@@ -466,12 +467,17 @@ class Session:
             name = problem.name(person)
             trial.cells[(row, d)] = name
             violations = check_rota(problem, trial, constraints)
-            breaks = []
+            breaks: list[str] = []
+            soft: list[str] = []
             for v in violations:
-                if v.hard and _violation_key(v) not in base_keys and v.constraint.description not in breaks:
-                    breaks.append(v.constraint.description)
+                if _violation_key(v) in base_keys:
+                    continue
+                reasons = breaks if v.hard else soft
+                reason = v.constraint.reason(v, problem, name)
+                if reason not in reasons:
+                    reasons.append(reason)
             penalty = sum(v.penalty for v in violations if not v.hard) - base_penalty
-            out.append(Candidate(name, breaks, max(0, penalty)))
+            out.append(Candidate(name, breaks, max(0, penalty), soft))
         return sorted(out, key=lambda c: (bool(c.breaks), c.penalty, norm(c.name)))
 
     def rota_csv(self) -> bytes:
