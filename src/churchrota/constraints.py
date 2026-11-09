@@ -503,6 +503,24 @@ def check_rota(problem: Problem, rota: Rota, constraints: list[Constraint] | Non
     return sorted(violations, key=lambda v: not v.hard)
 
 
+@dataclass
+class FillCounts:
+    required_filled: int
+    required_total: int
+    optional_filled: int
+    optional_total: int
+
+
+def fill_counts(problem: Problem, rota: Rota) -> FillCounts:
+    """How many required and optional slots the rota fills (ignoring switched-off weeks)."""
+    active = [(r, d) for r in problem.roles for d in problem.dates if problem.active(r.key, d)]
+    required = sum(r.min_people for r, _ in active)
+    optional = sum(r.max_people - r.min_people for r, _ in active)
+    filled = sum(1 for (i, d) in rota.cells if rota.filled(i, d) and problem.active(rota.rows[i].role_key, d))
+    missing = sum(u.missing for u in unfilled_required(problem, rota))
+    return FillCounts(required - missing, required, max(0, filled - (required - missing)), optional)
+
+
 def unfilled_required(problem: Problem, rota: Rota) -> list[UnfilledSlot]:
     """Roles, by date, with fewer people than ``min_people`` (ignoring switched-off weeks)."""
     filled: dict[tuple[RoleKey, date], int] = defaultdict(int)

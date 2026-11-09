@@ -1,0 +1,320 @@
+"""What the GUI has loaded and done so far, kept apart from NiceGUI so it can be tested.
+
+A ``Session`` holds the three input files (template, teams list,
+unavailability), the problem they make when all three are valid, and the
+rota being worked on. It uses only the core: reading, validation, the solver
+and the checker. The NiceGUI page in ``app.py`` displays it.
+
+Rotas: ``base`` is the rota the solver starts from (an empty rota or an
+uploaded one; its names are kept) and ``rota`` is the one on screen (the base,
+or the solver's result). Pressing Generate again starts from ``base`` again.
+"""
+
+from __future__ import annotations
+
+import tempfile
+from collections import defaultdict
+from dataclasses import dataclass, field, replace
+from datetime import date
+from pathlib import Path
+from typing import Callable
+
+from ..constraints import (
+    FillCounts,
+    UnfilledSlot,
+    Violation,
+    build_constraints,
+    check_rota,
+    fill_counts,
+    unfilled_required,
+)
+from ..csvio import read_rota, read_teams, read_template, read_unavailability, write_rota
+from ..issues import DataError, Issue
+from ..models import OFF, ConstraintDef, Rota, Rule, Strength, TeamsList, Template, Unavailability, norm
+from ..problem import Problem
+from ..solver import PhaseResult, solve
+from ..validation import build_problem
+
+TEMPLATE, TEAMS, UNAVAILABILITY, ROTA = "template", "teams", "unavailability", "rota"
+
+
+def read_upload(reader: Callable[[Path], object], data: bytes, name: str):
+    """Read an uploaded file with a ``csvio`` reader, reporting problems under its own name.
+
+    The readers take a path, so the bytes go into a temporary file first.
+    The result's ``source`` and the ``DataError`` issues name ``name``, not
+    the temporary file.
+    """
+    name = Path(name).name or "upload.csv"
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / name
+        path.write_bytes(data)
+        try:
+            result = reader(path)
+        except DataError as e:
+            raise DataError([replace(i, file=name) if i.file == str(path) else i for i in e.issues]) from None
+    result.source = name
+    return result
+
+
+# Cell states, for colouring the rota table.
+CELL_FILLED = "filled"  # a name the solver (or an upload) put there
+CELL_PREFILLED = "prefilled"  # a name in the base rota, kept by the solver
+CELL_UNFILLED = "unfilled"  # empty, and needed to reach min_people
+CELL_OPTIONAL = "optional"  # empty, but only an optional slot
+CELL_OFF = "off"  # role not needed that week
+
+
+@dataclass
+class Summary:
+    """What ``rota check`` would report for the rota on screen."""
+
+    counts: FillCounts
+    unfilled: list[UnfilledSlot]
+    hard: list[Violation]
+    soft: list[Violation]
+    warnings: list[Issue]
+
+    @property
+    def soft_total(self) -> int:
+        return sum(v.penalty for v in self.soft)
+
+
+@dataclass
+class Session:
+    template: Template | None = None
+    teams: TeamsList | None = None
+    unavailability: Unavailability | None = None
+    # Errors from reading each file, by kind (TEMPLATE, ...).
+    file_errors: dict[str, list[Issue]] = field(default_factory=dict)
+    # Errors from validating the three files together (cross-file checks).
+    problem_errors: list[Issue] = field(default_factory=list)
+    problem: Problem | None = None
+
+    base: Rota | None = None
+    rota: Rota | None = None
+    rota_warnings: list[Issue] = field(default_factory=list)
+    solved: bool = False
+    phases: list[PhaseResult] = field(default_factory=list)
+    message: str = ""  # what happened to the rota after the last change of input
+
+    time_limit: float = 60.0
+    seed: int = 0
+
+    # ----- loading -----
+
+    def load(self, kind: str, data: bytes | None = None, name: str = "", path: str | Path | None = None) -> None:
+        """Load one input file, from uploaded bytes or a path. Raises ``DataError`` if unreadable.
+
+        On success the problem is rebuilt. On failure the previously loaded
+        file of that kind (if any) is kept, and the errors are in ``file_errors``.
+        """
+        reader = {TEMPLATE: read_template, TEAMS: read_teams, UNAVAILABILITY: read_unavailability}[kind]
+        try:
+            loaded = reader(path) if path is not None else read_upload(reader, data or b"", name)
+        except DataError as e:
+            self.file_errors[kind] = e.issues
+            raise
+        self.file_errors.pop(kind, None)
+        setattr(self, kind, loaded)
+        self._rebuild()
+
+    def _rebuild(self) -> None:
+        """Rebuild the problem after an input changed, keeping the rota if it still fits."""
+        old_base, old_rota = self.base, self.rota
+        self.problem, self.problem_errors, self.message = None, [], ""
+        self.base = self.rota = None
+        self.solved, self.phases = False, []
+        if not (self.template and self.teams and self.unavailability):
+            return
+        try:
+            self.problem = build_problem(self.template, self.teams, self.unavailability)
+        except DataError as e:
+            self.problem_errors = e.issues
+            if old_rota is not None:
+                self.message = "The rota was cleared because the input files have errors."
+            return
+        if old_rota is None:
+            return
+        try:
+            self.base = self.problem.align_rota(old_base)
+            self.rota = self.problem.align_rota(old_rota)
+        except DataError:
+            self.base = self.rota = None
+            self.message = "The rota was cleared because it no longer fits the template and dates."
+
+    def load_rota(self, data: bytes | None = None, name: str = "", path: str | Path | None = None) -> None:
+        """Load an existing (possibly partial) rota as the starting point. Raises ``DataError``."""
+        if self.problem is None:
+            raise DataError("load a valid template, teams list and unavailability file first")
+        warnings: list[Issue] = []
+        try:
+            partial = read_rota(path) if path is not None else read_upload(read_rota, data or b"", name)
+            aligned = self.problem.align_rota(partial, complete=False, warnings=warnings)
+        except DataError as e:
+            self.file_errors[ROTA] = e.issues
+            raise
+        self.file_errors.pop(ROTA, None)
+        self.rota_warnings = warnings
+        self.base, self.rota = aligned, _copy(aligned)
+        self.solved, self.phases, self.message = False, [], ""
+
+    def new_empty_rota(self) -> None:
+        if self.problem is None:
+            raise DataError("load a valid template, teams list and unavailability file first")
+        self.base = self.problem.empty_rota()
+        self.rota = _copy(self.base)
+        self.rota_warnings, self.solved, self.phases, self.message = [], False, [], ""
+        self.file_errors.pop(ROTA, None)
+
+    # ----- solving and checking -----
+
+    def generate(self) -> None:
+        """Solve from ``base`` (an empty rota if there is none). Blocks for up to ``time_limit``."""
+        if self.problem is None:
+            raise DataError("load a valid template, teams list and unavailability file first")
+        if self.base is None:
+            self.new_empty_rota()
+        time_limit = max(1.0, float(self.time_limit or 60.0))
+        result = solve(self.problem, time_limit=time_limit, seed=self.seed, partial=self.base)
+        self.rota, self.phases, self.solved = result.rota, result.phases, True
+        self.message = ""
+
+    def summary(self) -> Summary | None:
+        if self.problem is None or self.rota is None:
+            return None
+        violations = check_rota(self.problem, self.rota, build_constraints(self.problem))
+        return Summary(
+            counts=fill_counts(self.problem, self.rota),
+            unfilled=unfilled_required(self.problem, self.rota),
+            hard=[v for v in violations if v.hard],
+            soft=[v for v in violations if not v.hard],
+            warnings=self.problem.warnings + self.rota_warnings,
+        )
+
+    def cell_states(self, summary: Summary | None = None) -> dict[tuple[int, date], str]:
+        """State of every cell of ``rota`` (CELL_*), for colouring the table.
+
+        For each role and date, the first empty cells (in slot order) up to
+        the number of required slots still missing are CELL_UNFILLED; any
+        other empty cells are CELL_OPTIONAL.
+        """
+        rota, problem = self.rota, self.problem
+        if rota is None or problem is None:
+            return {}
+        missing = {(norm(u.team), norm(u.role), u.date): u.missing for u in (summary or self.summary()).unfilled}
+        states: dict[tuple[int, date], str] = {}
+        for d in rota.dates:
+            for i, row in enumerate(rota.rows):
+                value = rota.get(i, d).strip()
+                if not problem.active(row.role_key, d):
+                    states[(i, d)] = CELL_OFF if value in ("", OFF) else CELL_FILLED
+                elif value and value != OFF:
+                    pre = self.base is not None and self.solved and self.base.filled(i, d)
+                    states[(i, d)] = CELL_PREFILLED if pre else CELL_FILLED
+                else:
+                    key = (*row.role_key, d)
+                    if missing.get(key, 0) > 0:
+                        states[(i, d)] = CELL_UNFILLED
+                        missing[key] -= 1
+                    else:
+                        states[(i, d)] = CELL_OPTIONAL
+        return states
+
+    def problem_cells(self, summary: Summary | None = None) -> set[tuple[int, date]]:
+        """Cells holding a person named in a hard violation, on one of its dates."""
+        rota = self.rota
+        if rota is None:
+            return set()
+        hard = (summary or self.summary()).hard if self.problem else []
+        flagged: dict[date, set[str]] = defaultdict(set)
+        for v in hard:
+            for d in v.dates:
+                flagged[d].update(norm(p) for p in v.people)
+        return {(i, d) for (i, d), value in rota.cells.items() if norm(value) in flagged.get(d, ())}
+
+    def rota_csv(self) -> bytes:
+        if self.rota is None:
+            raise DataError("there is no rota to save")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "rota.csv"
+            write_rota(self.rota, path)
+            return path.read_bytes()
+
+    # ----- describing the inputs, for display -----
+
+    def issues_for(self, kind: str) -> list[Issue]:
+        """Errors and warnings to show beside one input file."""
+        if kind in self.file_errors:
+            return self.file_errors[kind]
+        if kind == ROTA:
+            return self.rota_warnings
+        source = getattr(getattr(self, kind, None), "source", None)
+        issues = self.problem_errors + (self.problem.warnings if self.problem else [])
+        return [i for i in issues if i.file == source]
+
+
+def _copy(rota: Rota) -> Rota:
+    return Rota(dates=list(rota.dates), rows=list(rota.rows), cells=dict(rota.cells), source=rota.source)
+
+
+RULE_LABELS = {
+    Rule.TEAM_FREQUENCY: "Team frequency",
+    Rule.ROLE_FREQUENCY: "Role frequency",
+    Rule.TOTAL_FREQUENCY: "Total frequency",
+    Rule.CONSECUTIVE: "No consecutive weeks",
+    Rule.PAIRING: "Pairing",
+}
+
+
+def describe_constraint(c: ConstraintDef) -> str:
+    """One line for a template CONSTRAINT row, e.g. 'Team frequency, Tech: at most once every 3 weeks'."""
+    label = RULE_LABELS[c.rule]
+    scope = " / ".join(x for x in (c.team, c.role) if x)
+    if c.rule is Rule.PAIRING:
+        text = "Pairing: people who asked to serve on the same or opposite weeks as someone"
+    elif c.rule is Rule.CONSECUTIVE:
+        text = f"{label}{', ' + scope if scope else ' (any role)'}: not on two rota dates in a row"
+    else:
+        per = c.per_weeks or 1
+        text = f"{label}, {scope or 'any role'}: at most once every {per} week{'s' if per != 1 else ''}"
+    if c.strength is Strength.SOFT:
+        text += f" (weight {c.weight})"
+    return text
+
+
+def role_count(min_people: int, max_people: int) -> str:
+    """'1', '2' or '4 - 5': how many people a role needs."""
+    return str(min_people) if min_people == max_people else f"{min_people} - {max_people}"
+
+
+def people_roles(teams: TeamsList) -> list[tuple[str, list[tuple[str, list[str]]]]]:
+    """Each person with their roles grouped by team, as written in the file (duplicates dropped)."""
+    people: dict[str, tuple[str, dict[str, tuple[str, list[str]]]]] = {}
+    for e in teams.entries:
+        name, teams_of = people.setdefault(norm(e.name), (e.name, {}))
+        team, roles = teams_of.setdefault(norm(e.team), (e.team, []))
+        if norm(e.role) not in {norm(r) for r in roles}:
+            roles.append(e.role)
+    return sorted(
+        ((name, list(teams_of.values())) for name, teams_of in people.values()), key=lambda p: norm(p[0])
+    )
+
+
+__all__ = [
+    "CELL_FILLED",
+    "CELL_OFF",
+    "CELL_OPTIONAL",
+    "CELL_PREFILLED",
+    "CELL_UNFILLED",
+    "ROTA",
+    "Session",
+    "Summary",
+    "TEAMS",
+    "TEMPLATE",
+    "UNAVAILABILITY",
+    "describe_constraint",
+    "people_roles",
+    "read_upload",
+    "role_count",
+]

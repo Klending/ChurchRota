@@ -1,4 +1,4 @@
-"""Command line interface: ``rota solve`` and ``rota check``."""
+"""Command line interface: ``rota solve``, ``rota check`` and ``rota gui``."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import argparse
 import sys
 from collections import defaultdict
 
-from .constraints import build_constraints, check_rota, unfilled_required
+from .constraints import build_constraints, check_rota, fill_counts, unfilled_required
 from .csvio import read_rota, write_rota
 from .issues import DataError, Issue
 from .problem import Problem
@@ -38,6 +38,14 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("check", help="list the constraints a rota breaks, without changing it")
     _add_inputs(p)
     p.add_argument("--rota", required=True, metavar="ROTA.csv", help="the rota to check")
+
+    p = sub.add_parser("gui", help="start the app in your web browser")
+    p.add_argument("--template", metavar="T.csv", help="rota template to load at start")
+    p.add_argument("--teams", metavar="TEAMS.csv", help="teams list to load at start")
+    p.add_argument("--unavailability", metavar="U.csv", help="unavailability data to load at start")
+    p.add_argument("--rota", metavar="ROTA.csv", help="rota to load at start (needs the other three)")
+    p.add_argument("--port", type=int, metavar="N", help="port to serve on (default: the first free from 8080)")
+    p.add_argument("--no-browser", action="store_true", help="don't open the browser")
     return parser
 
 
@@ -47,6 +55,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_solve(args)
     if args.command == "check":
         return cmd_check(args)
+    if args.command == "gui":
+        return cmd_gui(args)
     return 2  # pragma: no cover - argparse rejects unknown commands
 
 
@@ -120,19 +130,34 @@ def cmd_check(args: argparse.Namespace) -> int:
     return 1 if hard else 0
 
 
+def cmd_gui(args: argparse.Namespace) -> int:
+    """Start the GUI, loading any files given. Problems with them are shown in the GUI too."""
+    from .gui.app import start  # imported here so solve/check don't load NiceGUI
+    from .gui.state import TEAMS, TEMPLATE, UNAVAILABILITY, Session
+
+    session = Session()
+    for kind, path in ((TEMPLATE, args.template), (TEAMS, args.teams), (UNAVAILABILITY, args.unavailability)):
+        if path:
+            try:
+                session.load(kind, path=path)
+            except DataError as e:
+                print_errors(e)
+    if args.rota:
+        try:
+            session.load_rota(path=args.rota)
+        except DataError as e:
+            print_errors(e)
+    start(session, port=args.port, show=not args.no_browser)
+    return 0
+
+
 def print_fill(problem: Problem, rota) -> None:
     """Required and optional slots filled, and the required slots left empty."""
-    required = sum(r.min_people for r in problem.roles for d in problem.dates if problem.active(r.key, d))
-    optional = sum(
-        r.max_people - r.min_people for r in problem.roles for d in problem.dates if problem.active(r.key, d)
-    )
-    filled = sum(
-        1 for (i, d) in rota.cells if rota.filled(i, d) and problem.active(rota.rows[i].role_key, d)
-    )
+    counts = fill_counts(problem, rota)
     unfilled = unfilled_required(problem, rota)
     missing = sum(u.missing for u in unfilled)
-    print(f"Required slots filled: {required - missing} of {required}")
-    print(f"Optional slots filled: {max(0, filled - (required - missing))} of {optional}")
+    print(f"Required slots filled: {counts.required_filled} of {counts.required_total}")
+    print(f"Optional slots filled: {counts.optional_filled} of {counts.optional_total}")
 
     print(f"\nUnfilled required slots: {missing if missing else 'none'}")
     for u in unfilled:

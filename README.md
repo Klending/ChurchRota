@@ -8,9 +8,9 @@ A tool for building Sunday rotas for a church. It handles:
 - **Solving**: generates a rota that respects the rules, using Google OR-Tools. If some slots can't be filled, they are left blank for you to decide.
 - **Editing**: adjust the rota by hand, with warnings about any rules an edit breaks, then save it as a CSV.
 
-At first it will run from the command line. A browser-based interface built with NiceGUI will follow. See [`docs/plan.md`](docs/plan.md) for the full plan and project stages.
+It runs in your web browser (a local NiceGUI app) or from the command line. See [`docs/plan.md`](docs/plan.md) for the full plan and project stages.
 
-> **Status:** early development. The command line works: `rota solve` (including starting from a partially filled rota) and `rota check`, with all input files validated. The GUI is still to come.
+> **Status:** early development. The command line works: `rota solve` (including starting from a partially filled rota) and `rota check`, with all input files validated. A basic GUI (`rota gui`) loads the files, generates the rota and saves it. Editing in the GUI is still to come.
 
 ## Data files
 
@@ -34,7 +34,7 @@ On first run, the launcher:
 
 1. gets [uv](https://docs.astral.sh/uv/), a tool that sets up Python environments. It uses `uv` if it's already installed, otherwise it downloads it into the `.uv` folder;
 2. uses uv to create a virtual environment in `.venv` with Python 3.11 to 3.14, downloading Python into `.uv/python` if your computer doesn't have a suitable one;
-3. installs the app and its dependencies (mainly Google OR-Tools) into `.venv`.
+3. installs the app and its dependencies (mainly Google OR-Tools and NiceGUI) into `.venv`.
 
 This takes a minute or so. After that it starts straight away. Nothing is installed outside the repository folder, apart from uv's download cache, and the launcher doesn't change your `PATH` or shell settings. It reinstalls the app automatically if `pyproject.toml` changes.
 
@@ -147,11 +147,39 @@ Warnings are printed with the results, and the command carries on:
 - someone with more than one response (the last one is used);
 - people on the teams list with no response (treated as available every week).
 
-Not available yet: `rota gui`.
-
 ### GUI
 
-_Not available yet._
+Start the app in your web browser:
+
+```
+./rota gui
+```
+
+(`rota.bat gui` on Windows.) The app runs on your own computer and only accepts connections from it. Your browser opens at `http://127.0.0.1:8080` (or the next free port). Press Ctrl+C in the terminal to stop it.
+
+The page has three tabs, one for each step:
+
+1. **Config**: upload the rota template. It shows the teams and roles (with how many people each role needs), the special week types, and the constraints, grouped as hard and soft.
+2. **Teams**: upload the teams list. It shows everyone and the roles they can do, with a search box.
+3. **Rota**:
+   - upload the unavailability file. This also sets the rota dates. (Making a Google Form for it comes in a later version.)
+   - press **Generate empty rota**, or upload an existing rota whose names should be kept (as with `solve --rota`);
+   - set the time limit and press **Generate**. The rota appears as a table, with dates across and one row per role slot. Unfilled required slots are red, empty optional slots are light grey, roles not needed that week show `-`, names kept from the starting rota are bold, and cells that break a hard constraint are outlined in red;
+   - below the table, a summary shows the same things as `rota check`: slots filled, unfilled required slots, broken constraints, soft penalties and warnings;
+   - press **Save rota as CSV** to download the rota.
+
+Pressing **Generate** again starts from the empty or uploaded rota, not from the last result. Problems in an uploaded file are listed under it, with the file and row. The previous file of that kind stays loaded until a valid one is uploaded.
+
+To load files at start, pass them as for `solve`:
+
+```
+./rota gui --template example/template.csv --teams example/teams.csv \
+           --unavailability example/unavailability.csv
+```
+
+Other options: `--rota PARTIAL.csv` (a starting rota), `--port N` and `--no-browser`.
+
+Editing the template, teams list and rota in the app comes in later versions. For now, edit the CSV files in a spreadsheet and upload them again.
 
 ## Running the tests
 
@@ -162,4 +190,4 @@ Install the test dependencies into the app's virtual environment (run `./rota` o
 .venv/bin/python -m pytest
 ```
 
-On Windows, use `.venv\Scripts\python.exe` instead of `.venv/bin/python`. The end-to-end tests solve the example data, so the whole suite takes about a minute.
+On Windows, use `.venv\Scripts\python.exe` instead of `.venv/bin/python`. The end-to-end tests solve the example data, so the whole suite takes about a minute. The GUI tests (`tests/test_gui.py`) use NiceGUI's simulated user, so they don't need a browser.
