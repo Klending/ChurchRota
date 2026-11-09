@@ -21,6 +21,7 @@ from .models import (
     RoleDef,
     Rota,
     RotaDate,
+    SlotRow,
     Rule,
     Strength,
     TeamsList,
@@ -35,8 +36,14 @@ class DataError(Exception):
     """An input file can't be read."""
 
 
-def _rows(path: Path, required: set[str]) -> Iterator[tuple[int, dict[str, str]]]:
-    """Yield (line number, row) with header names normalised and values stripped."""
+def _rows(
+    path: Path, required: set[str], header_out: list[str] | None = None
+) -> Iterator[tuple[int, dict[str, str]]]:
+    """Yield (line number, row) with header names normalised and values stripped.
+
+    If ``header_out`` is given, the header row (stripped, not normalised) is
+    appended to it before any rows are yielded.
+    """
     try:
         f = open(path, newline="", encoding="utf-8-sig")
     except OSError as e:
@@ -49,6 +56,8 @@ def _rows(path: Path, required: set[str]) -> Iterator[tuple[int, dict[str, str]]
             raise DataError(f"{path}: file is empty") from None
         except (csv.Error, UnicodeDecodeError) as e:
             raise DataError(f"{path}: can't read file ({e})") from e
+        if header_out is not None:
+            header_out.extend(h.strip() for h in header)
         names = [norm(h) for h in header]
         missing = sorted(required - set(names))
         if missing:
@@ -172,6 +181,54 @@ def read_unavailability(path: str | Path) -> Unavailability:
     return data
 
 
+ROTA_COLUMNS = ("team", "role", "slot")
+
+
+def read_rota(path: str | Path) -> Rota:
+    """Read a rota grid (e.g. a partially filled one) as it is in the file.
+
+    Every column other than ``team``, ``role`` and ``slot`` must be a date.
+    Cell values are kept as written (stripped): names, empty or ``-``. Whether
+    the rows and dates match the template is checked by ``Problem.align_rota``.
+    """
+    path = Path(path)
+    header: list[str] = []
+    rows = _rows(path, set(ROTA_COLUMNS), header)
+    first = next(rows, None)  # reads the header
+
+    dates: list[date] = []
+    columns: list[tuple[str, date]] = []
+    for h in header:
+        key = norm(h)
+        if key in ROTA_COLUMNS or key == "":
+            continue
+        try:
+            d = date.fromisoformat(h)
+        except ValueError:
+            raise DataError(
+                f"{path}: column {h!r} is not a date (YYYY-MM-DD); columns other than "
+                "team, role and slot must be dates"
+            ) from None
+        if d in dates:
+            raise DataError(f"{path}: date {d} appears in more than one column")
+        dates.append(d)
+        columns.append((key, d))
+
+    rota = Rota(dates=sorted(dates), rows=[])
+    if first is None:
+        return rota
+    for line, row in [first, *rows]:
+        slot = _int(path, line, "slot", row.get("slot", ""), None)
+        if slot is None:
+            raise DataError(f"{path}, row {line}: slot must be a whole number, got ''")
+        i = len(rota.rows)
+        rota.rows.append(SlotRow(row.get("team", ""), row.get("role", ""), slot))
+        rota.lines.append(line)
+        for key, d in columns:
+            rota.cells[(i, d)] = row.get(key, "")
+    return rota
+
+
 def write_rota(rota: Rota, path: str | Path) -> None:
     path = Path(path)
     with open(path, "w", newline="", encoding="utf-8") as f:
@@ -181,4 +238,4 @@ def write_rota(rota: Rota, path: str | Path) -> None:
             writer.writerow([row.team, row.role, row.slot] + [rota.get(i, d) for d in rota.dates])
 
 
-__all__ = ["DataError", "read_template", "read_teams", "read_unavailability", "write_rota"]
+__all__ = ["DataError", "read_rota", "read_template", "read_teams", "read_unavailability", "write_rota"]

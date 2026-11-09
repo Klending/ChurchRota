@@ -19,6 +19,13 @@ optional slot would ever be filled. The max-load measure is not made worse
 by giving an optional slot to someone who serves less than the busiest
 person, and the final sum-of-squares phase then evens out the rest.
 
+A partially filled rota can be passed in. Its names are kept exactly where
+they are and the solver fills only the empty cells. Pre-filled names are
+constants in the model (see ``ModelContext``): they count towards slot
+numbers, frequency limits, consecutive weeks, pairing and fairness. A
+pre-fill that breaks a hard constraint is still kept; the constraint then
+only stops the solver adding anything that would break it further.
+
 Search runs on several threads with a wall-clock time limit. With the same
 inputs and seed the result is the same whenever every phase finishes
 (OPTIMAL) within its share of the time. A phase stopped by the time limit can
@@ -30,12 +37,13 @@ tried on the example data and were far too slow to be useful.
 from __future__ import annotations
 
 import time
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
 from ortools.sat.python import cp_model
 
-from .constraints import Constraint, ModelContext, Scope, build_constraints
-from .models import OFF, Rota
+from .constraints import CheckContext, Constraint, ModelContext, Scope, build_constraints
+from .models import Rota
 from .problem import Problem
 
 # Share of the time limit given to each phase. Time a phase doesn't use is
@@ -69,16 +77,29 @@ def solve(
     seed: int = 0,
     workers: int = 8,
     constraints: list[Constraint] | None = None,
+    partial: Rota | None = None,
 ) -> SolveResult:
+    """Solve the problem. ``partial`` is a partially filled rota whose names are kept."""
     if constraints is None:
         constraints = build_constraints(problem)
 
     model = cp_model.CpModel()
     m = ModelContext(problem, model)
 
+    # Pre-filled cells. Names not on the teams list take up their slot but
+    # count towards no person's constraints.
+    base = problem.align_rota(partial) if partial is not None else problem.empty_rota()
+    prefilled = CheckContext(problem, base).assignments
+    prefilled_per_slot = Counter((a.role, a.date) for a in prefilled)
+    for a in prefilled:
+        if problem.on_teams_list(a.person):
+            m.add_fixed(a.person, a.role, a.date)
+
     # Assignment variables, only where the built-in constraints allow them.
     for person in problem.people:
         for d in problem.dates:
+            if m.is_fixed(person, d):
+                continue  # already has their role this week
             for r in problem.roles:
                 if all(c.allows(problem, person, r.key, d) for c in constraints):
                     m.add_var(person, r.key, d)
@@ -89,18 +110,21 @@ def solve(
     # Number of people on each role each date, and how many of those fill required slots.
     required_terms = []
     total_terms = []
+    prefilled_active = 0  # pre-filled cells on weeks their role is needed
     for r in problem.roles:
         for d in problem.dates:
             if not problem.active(r.key, d):
                 continue
             vs = [m.x[(p, r.key, d)] for p in problem.people if (p, r.key, d) in m.x]
-            if not vs:
+            fixed = prefilled_per_slot[(r.key, d)]
+            if not vs and not fixed:
                 continue
-            model.add(sum(vs) <= r.max_people)
-            filled = model.new_int_var(0, min(r.min_people, len(vs)), f"req[{r.key}|{d}]")
-            model.add(filled <= sum(vs))
+            m.at_most(vs, fixed, r.max_people)
+            filled = model.new_int_var(0, min(r.min_people, len(vs) + fixed), f"req[{r.key}|{d}]")
+            model.add(filled <= sum(vs) + fixed)
             required_terms.append(filled)
             total_terms.extend(vs)
+            prefilled_active += fixed
 
     penalty_expr = sum(w * v for w, v in m.penalties) if m.penalties else 0
 
@@ -110,19 +134,20 @@ def solve(
     square_terms = []
     for team in teams:
         scope = Scope(team)
-        team_max = model.new_int_var(0, len(problem.dates), f"maxload[{team}]")
+        team_max = model.new_int_var(0, len(problem.dates) + len(prefilled), f"maxload[{team}]")
         max_load_terms.append(team_max)
         for person in problem.people:
             vs = [v for d in problem.dates for v in m.vars_for(person, d, scope)]
-            if not vs:
+            fixed = sum(m.fixed_count(person, d, scope) for d in problem.dates)
+            if not vs and not fixed:
                 continue
             # count = b_1 + ... + b_ub with b_1 >= b_2 >= ..., so that
             # count^2 = sum((2k - 1) * b_k): a linear form CP-SAT handles well.
-            ub = min(len(vs), len(problem.dates))
+            ub = len(vs) + fixed
             steps = [model.new_bool_var(f"step[{person}|{team}|{k}]") for k in range(1, ub + 1)]
             for prev, nxt in zip(steps, steps[1:]):
                 model.add_implication(nxt, prev)
-            count = sum(vs)
+            count = sum(vs) + fixed
             model.add(sum(steps) == count)
             model.add(team_max >= count)
             square_terms.extend((2 * k - 1) * b for k, b in enumerate(steps, start=1))
@@ -131,7 +156,7 @@ def solve(
         sum(required_terms) if required_terms else 0,
         penalty_expr,
         sum(max_load_terms) if max_load_terms else 0,
-        sum(total_terms) if total_terms else 0,
+        sum(total_terms) + prefilled_active if total_terms else 0,
         sum(square_terms) if square_terms else 0,
     ]
 
@@ -177,27 +202,23 @@ def solve(
             # No better solution found in time: keep the previous one.
             phases.append(PhaseResult(name, solver.status_name(status), None, time.monotonic() - started))
 
-    return SolveResult(_to_rota(problem, m, solution), phases)
+    return SolveResult(_to_rota(problem, m, solution, base), phases)
 
 
-def _to_rota(problem: Problem, m: ModelContext, solution: dict[int, int]) -> Rota:
-    rota = problem.empty_rota()
+def _to_rota(problem: Problem, m: ModelContext, solution: dict[int, int], base: Rota) -> Rota:
+    """The base rota (pre-fills in place) with solver assignments in its empty cells."""
+    rota = Rota(dates=list(base.dates), rows=list(base.rows), cells=dict(base.cells))
+    rows_of: dict = defaultdict(list)
     for i, row in enumerate(rota.rows):
-        if row.slot != 1:
-            continue
-        for d in problem.dates:
-            if rota.get(i, d) == OFF:
-                continue
-            names = sorted(
-                (problem.name(p) for p in problem.people if solution.get(_index(m, p, row.role_key, d), 0)),
-                key=str.casefold,
-            )
-            for offset, nm in enumerate(names):
-                rota.cells[(i + offset, d)] = nm
+        rows_of[row.role_key].append(i)
+    chosen: dict = defaultdict(list)
+    for (person, role, d), v in m.x.items():
+        if solution.get(v.index, 0):
+            chosen[(role, d)].append(problem.name(person))
+    for (role, d), names in chosen.items():
+        empty = [i for i in rows_of[role] if rota.get(i, d) == ""]
+        # The capacity constraint guarantees there are enough empty cells.
+        for i, name in zip(empty, sorted(names, key=str.casefold)):
+            rota.cells[(i, d)] = name
     return rota
-
-
-def _index(m: ModelContext, person, role, d) -> int:
-    v = m.x.get((person, role, d))
-    return v.index if v is not None else -1
 

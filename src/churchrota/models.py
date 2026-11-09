@@ -146,6 +146,13 @@ class Rota:
     dates: list[date]
     rows: list[SlotRow]
     cells: dict[tuple[int, date], str] = field(default_factory=dict)
+    # File line number of each row, when the rota was read from a CSV.
+    lines: list[int] = field(default_factory=list)
 
     def get(self, row: int, d: date) -> str:
         return self.cells.get((row, d), "")
+
+    def filled(self, row: int, d: date) -> bool:
+        """Does the cell hold a name (not empty and not ``-``)?"""
+        value = self.get(row, d).strip()
+        return bool(value) and value != OFF

@@ -83,6 +83,13 @@ class ModelContext:
     ``x[(person, role, date)]`` is 1 if the person fills one slot of that role
     on that date. Variables exist only where the built-in constraints allow an
     assignment, so missing keys mean "not possible".
+
+    Pre-filled cells (from a partial rota) are not variables but constants in
+    ``fixed``. They count towards every constraint, but may already break hard
+    ones. Hard constraints therefore only limit the free variables, by as much
+    as the pre-fills leave room for (``at_most``), so the model is never made
+    infeasible by a pre-fill. Someone with a pre-filled cell on a date gets no
+    variables that date, since they already have their one role for the week.
     """
 
     def __init__(self, problem: Problem, model: cp_model.CpModel):
@@ -90,6 +97,8 @@ class ModelContext:
         self.model = model
         self.x: dict[tuple[str, RoleKey, date], cp_model.IntVar] = {}
         self.by_person_date: dict[tuple[str, date], list[tuple[RoleKey, cp_model.IntVar]]] = defaultdict(list)
+        # Pre-filled roles of people on the teams list (a role twice if pre-filled twice).
+        self.fixed: dict[tuple[str, date], list[RoleKey]] = defaultdict(list)
         self.penalties: list[tuple[int, cp_model.IntVar]] = []  # (weight, variable)
 
     def add_var(self, person: str, role: RoleKey, d: date) -> None:
@@ -97,10 +106,42 @@ class ModelContext:
         self.x[(person, role, d)] = v
         self.by_person_date[(person, d)].append((role, v))
 
+    def add_fixed(self, person: str, role: RoleKey, d: date) -> None:
+        self.fixed[(person, d)].append(role)
+
+    def is_fixed(self, person: str, d: date) -> bool:
+        return bool(self.fixed.get((person, d)))
+
     def vars_for(self, person: str, d: date, scope: "Scope | None" = None) -> list[cp_model.IntVar]:
+        """Free (not pre-filled) assignment variables of the person on the date."""
         return [
             v for role, v in self.by_person_date.get((person, d), []) if scope is None or scope.matches(role)
         ]
+
+    def fixed_count(self, person: str, d: date, scope: "Scope | None" = None) -> int:
+        """Pre-filled cells of the person on the date, in scope."""
+        return sum(1 for role in self.fixed.get((person, d), []) if scope is None or scope.matches(role))
+
+    def serving(
+        self, person: str, d: date, scope: "Scope | None" = None
+    ) -> tuple[list[cp_model.IntVar], int]:
+        """Whether the person serves in scope on the date, as (free variables, constant).
+
+        The constant is 1 if a pre-filled cell is in scope (and then there
+        are no free variables that date), otherwise 0. The sum is 0 or 1.
+        """
+        if self.fixed_count(person, d, scope):
+            return [], 1
+        return self.vars_for(person, d, scope), 0
+
+    def at_most(self, free: list[cp_model.IntVar], const: int, limit: int) -> None:
+        """Hard ``sum(free) + const <= limit``, relaxed so pre-fills can't make it infeasible.
+
+        If the pre-filled constant already reaches or breaks the limit, the
+        free variables are held at 0: the solver adds nothing more.
+        """
+        if free:
+            self.model.add(sum(free) <= max(0, limit - const))
 
     def penalty_var(self, weight: int, ub: int, name: str) -> cp_model.IntVar:
         v = self.model.new_int_var(0, ub, name)
@@ -236,8 +277,8 @@ class OneRolePerWeek(Constraint):
 
     def add_to_model(self, m):
         for (person, d), items in m.by_person_date.items():
-            if len(items) > 1:
-                m.model.add(sum(v for _, v in items) <= 1)
+            if len(items) > 1 or m.is_fixed(person, d):
+                m.at_most([v for _, v in items], m.fixed_count(person, d), 1)
 
     def check(self, ctx):
         out = []
@@ -287,13 +328,14 @@ class Frequency(Constraint):
     def add_to_model(self, m):
         for person in m.problem.people:
             terms = [v for d in m.problem.dates for v in m.vars_for(person, d, self.scope)]
-            if len(terms) <= self.limit:
+            fixed = sum(m.fixed_count(person, d, self.scope) for d in m.problem.dates)
+            if len(terms) + fixed <= self.limit:
                 continue
             if self.hard:
-                m.model.add(sum(terms) <= self.limit)
+                m.at_most(terms, fixed, self.limit)
             else:
-                excess = m.penalty_var(self.weight, len(terms) - self.limit, f"freq_excess[{person}]")
-                m.model.add(excess >= sum(terms) - self.limit)
+                excess = m.penalty_var(self.weight, len(terms) + fixed - self.limit, f"freq_excess[{person}]")
+                m.model.add(excess >= sum(terms) + fixed - self.limit)
 
 
 @dataclass
@@ -326,14 +368,14 @@ class Consecutive(Constraint):
         dates = m.problem.dates
         for person in m.problem.people:
             for d1, d2 in zip(dates, dates[1:]):
-                a, b = m.vars_for(person, d1, self.scope), m.vars_for(person, d2, self.scope)
-                if not a or not b:
-                    continue
+                (a, ca), (b, cb) = m.serving(person, d1, self.scope), m.serving(person, d2, self.scope)
+                if not (a or ca) or not (b or cb):
+                    continue  # can't serve on one of the two weeks
                 if self.hard:
-                    m.model.add(sum(a) + sum(b) <= 1)
+                    m.at_most(a + b, ca + cb, 1)
                 else:
                     z = m.penalty_var(self.weight, 1, f"consec[{person}|{d1}]")
-                    m.model.add(z >= sum(a) + sum(b) - 1)
+                    m.model.add(z >= sum(a) + sum(b) + ca + cb - 1)
 
 
 @dataclass
@@ -360,22 +402,25 @@ class Pairing(Constraint):
     def add_to_model(self, m):
         for pair in m.problem.pairs:
             for d in m.problem.dates:
-                a, b = m.vars_for(pair.a, d), m.vars_for(pair.b, d)
-                if not a and not b:
-                    continue
-                sa, sb = sum(a), sum(b)
+                (a, ca), (b, cb) = m.serving(pair.a, d), m.serving(pair.b, d)
+                sa, sb = sum(a) + ca, sum(b) + cb
                 if pair.link_type is LinkType.SAME:
+                    if not (a or ca or b or cb):
+                        continue  # neither can serve
                     if self.hard:
-                        m.model.add(sa == sb)
+                        # With a pre-fill on either side the other isn't forced to
+                        # serve (it might not be possible); the checker reports it.
+                        if not (ca or cb):
+                            m.model.add(sa == sb)
                     else:
                         z = m.penalty_var(self.weight, 1, f"same[{pair.a}|{pair.b}|{d}]")
                         m.model.add(z >= sa - sb)
                         m.model.add(z >= sb - sa)
                 else:
-                    if not a or not b:
-                        continue
+                    if not (a or ca) or not (b or cb):
+                        continue  # they can't both serve
                     if self.hard:
-                        m.model.add(sa + sb <= 1)
+                        m.at_most(a + b, ca + cb, 1)
                     else:
                         z = m.penalty_var(self.weight, 1, f"opp[{pair.a}|{pair.b}|{d}]")
                         m.model.add(z >= sa + sb - 1)

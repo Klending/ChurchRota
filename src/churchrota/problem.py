@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 
+from .csvio import DataError
 from .models import (
     OFF,
     LinkType,
@@ -136,4 +137,45 @@ class Problem:
         for i, row in enumerate(rows):
             for d in self.dates:
                 rota.cells[(i, d)] = "" if self.active(row.role_key, d) else OFF
+        return rota
+
+    def align_rota(self, partial: Rota) -> Rota:
+        """Copy the names in a partial rota into this problem's rota layout.
+
+        The result has the rows and dates of ``empty_rota()``. Names are kept
+        exactly where they were, even where they break a hard constraint
+        (the checker reports those). A ``-`` or an empty cell on a week the
+        role is needed becomes an empty cell for the solver to fill. Date
+        columns and rows missing from the partial rota count as empty.
+
+        Raises ``DataError`` if the partial rota has a date that isn't a rota
+        date, or a row whose team, role or slot isn't in the template, since
+        any names there would have nowhere to go.
+        """
+        rota = self.empty_rota()
+        index = {(row.role_key, row.slot): i for i, row in enumerate(rota.rows)}
+        rota_dates = set(self.dates)
+        extra = [d.isoformat() for d in partial.dates if d not in rota_dates]
+        if extra:
+            raise DataError(
+                f"date column(s) {', '.join(extra)} are not rota dates (the DATE rows of the "
+                "unavailability file)"
+            )
+        placed: dict[tuple[RoleKey, int], int] = {}
+        for j, row in enumerate(partial.rows):
+            where = f"row {partial.lines[j]}" if j < len(partial.lines) else f"row {j + 2}"
+            role = self.role_by_key.get(row.role_key)
+            if role is None:
+                raise DataError(f"{where}: {row.team} / {row.role} is not a role in the template")
+            key = (row.role_key, row.slot)
+            if key not in index:
+                raise DataError(
+                    f"{where}: {role.label} has slots 1 to {role.max_people}, got slot {row.slot}"
+                )
+            if key in placed:
+                raise DataError(f"{where}: {role.label} slot {row.slot} appears more than once")
+            placed[key] = j
+            for d in partial.dates:
+                if partial.filled(j, d):
+                    rota.cells[(index[key], d)] = partial.get(j, d).strip()
         return rota

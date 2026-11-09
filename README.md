@@ -10,7 +10,7 @@ A tool for building Sunday rotas for a church. It handles:
 
 At first it will run from the command line. A browser-based interface built with NiceGUI will follow. See [`docs/plan.md`](docs/plan.md) for the full plan and project stages.
 
-> **Status:** early development. The command-line solver (`rota solve`) works; partial rotas, input validation and the GUI are still to come.
+> **Status:** early development. The command-line solver (`rota solve`) works, including starting from a partially filled rota. Input validation, `rota check` and the GUI are still to come.
 
 ## Data files
 
@@ -60,14 +60,34 @@ Options:
 | `--template T.csv` | Rota template: teams, roles, week types and constraints |
 | `--teams TEAMS.csv` | Teams list: who can do which role |
 | `--unavailability U.csv` | Rota dates, unavailable dates and pairing links |
+| `--rota PARTIAL.csv` | Optional. A partially filled rota to start from (see below) |
 | `--output ROTA.csv` | Where to write the rota |
 | `--time-limit SECONDS` | How long the solver may run. Default 60 |
 | `--seed N` | Random seed. Default 0 |
 
 The rota CSV has one row per team, role and slot, and one column per date. Empty cells are slots nobody could fill, and `-` marks a role that isn't needed that week because of the week type. You can open it in any spreadsheet program to edit it.
 
+#### Starting from a partially filled rota
+
+To decide some slots yourself, pass a rota CSV with those names already in it using `--rota`. The easiest way to get one is to run `solve` once (or start from `example/rota.csv`, which has just the header), then edit the result in a spreadsheet: clear the cells you want the solver to fill and type the names you want.
+
+```
+./rota solve --template example/template.csv --teams example/teams.csv \
+             --unavailability example/unavailability.csv \
+             --rota my-partial-rota.csv --output rota.csv
+```
+
+- Every name in the partial rota is kept in its cell. The solver fills only the empty cells.
+- Pre-filled names count towards everything: the number of people in a slot, how often someone serves, consecutive weeks, pairing and fairness. For example, if someone is pre-filled up to their frequency limit, the solver won't give them any more slots.
+- If a pre-filled name breaks a hard constraint (the person is unavailable, isn't eligible for the role, serves twice that week, is over a hard limit, or isn't on the teams list at all), it is still kept. The summary lists each one as a warning, and the solver adds nothing that would make it worse.
+- Empty cells and `-` cells on weeks the role is needed are both filled by the solver. Rows and date columns left out of the file count as empty.
+- It's an error (exit code 2) if the partial rota has a date column that isn't one of the rota dates, or a row whose team, role or slot isn't in the template, because the names there would have nowhere to go. Columns other than `team`, `role` and `slot` must be dates.
+
+#### The summary
+
 `solve` then prints a summary:
 
+- with `--rota`, how many pre-filled cells were kept, and any that break hard constraints;
 - how many required and optional slots were filled, and every required slot left empty (by date, team and role);
 - the soft constraint penalties incurred, and exactly which assignments caused them;
 - data warnings, such as people in the unavailability file who aren't on the teams list, or people on the teams list who didn't respond (they are treated as available every week);
@@ -85,7 +105,7 @@ How the solver decides: hard constraints are never broken, and slots are left em
 
 The solver runs on several threads within the time limit. Running again with the same files and `--seed` gives the same rota when the solver finishes every step before the time limit. If it runs out of time on a step, a second run can give a different rota of the same quality. A longer `--time-limit` makes this less likely.
 
-Not available yet: `--rota` (start from a partially filled rota), `rota check` and `rota gui`.
+Not available yet: `rota check` and `rota gui`.
 
 ### GUI
 
@@ -100,4 +120,4 @@ Install the test dependencies into the app's virtual environment (run `./rota` o
 .venv/bin/python -m pytest
 ```
 
-On Windows, use `.venv\Scripts\python.exe` instead of `.venv/bin/python`. The end-to-end tests solve the example data and take about 30 seconds.
+On Windows, use `.venv\Scripts\python.exe` instead of `.venv/bin/python`. The end-to-end tests solve the example data, so the whole suite takes about a minute.

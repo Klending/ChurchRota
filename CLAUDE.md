@@ -28,7 +28,7 @@ A stage is done when:
 | Stage | Description | Status | Notes |
 |---|---|---|---|
 | 1 | Solver and CLI | Done | See notes below. |
-| 2 | Partial rotas | Not started | |
+| 2 | Partial rotas | Done | See notes below. |
 | 3 | Validation and `check` | Not started | |
 | 4 | Basic GUI | Not started | |
 | 5 | Template and teams editing | Not started | |
@@ -41,5 +41,11 @@ A stage is done when:
 - **Repeatability:** wall-clock time limit on 8 workers. Same seed gives the same rota only if every phase finishes OPTIMAL; the example data's later phases usually hit the limit, so runs can differ. CP-SAT's deterministic modes (interleaved search, single worker) were tried and were far too slow.
 - **Semantics chosen:** "Consecutive" means adjacent in the full rota date list, so a week where the scoped team is switched off still separates the weeks either side of it. Pairing applies on every rota date: with SAME, if one person is away and the other serves, that's a penalty (hard SAME stops the other serving). Links are deduplicated into unordered pairs; a person may end up in two pairs if two people link to them. Unknown people in links or responses are ignored with a warning.
 - **Validation:** only what's needed to read files (missing columns, bad numbers/dates/enums raise `DataError` with file and row). The data warnings in `problem.py` are a start for stage 3, which still needs its full list and tests.
-- **For stage 2:** `--rota` isn't implemented. `Rota` and `CheckContext` already handle any names in cells (unknown names become Eligibility violations). There is no rota CSV reader yet. Pre-filled cells will need fixed `x` variables (or constants) that bypass `allows()` so hard-breaking pre-fills are kept.
 - **Launchers:** both tested from a clean folder: `rota` on Linux (WSL, system Python 3.10 only, so uv downloaded 3.14), and `rota.bat` on Windows via WSL interop (it found the Microsoft Store Python 3.13). The dev machine's system Python is 3.10; uv handles that.
+
+### Stage 2 notes
+- **Reading:** `csvio.read_rota()` reads the grid as written (`Rota.lines` holds file line numbers). Every column other than team/role/slot must be a date. `Problem.align_rota()` copies names into the `empty_rota()` layout by (role, slot) and date, raising `DataError` (no file path; the CLI adds it) for a date column that isn't a rota date, an unknown team/role, a slot outside 1..max_people, or a duplicated (role, slot) row. Missing rows/date columns count as empty; `-` or empty on an active week becomes empty (solver fills it). Stage 3 should add the remaining rota-structure checks (e.g. missing dates/rows as errors, if wanted) and file+row context; `align_rota` is the place.
+- **Solver:** pre-fills are constants, not variables: `ModelContext.fixed[(person, date)]` (people on the teams list only). Names not on the list only take up their slot. A person with any pre-fill on a date gets no variables that date. Constraints use `m.serving()` (free vars, constant 0/1) and `m.at_most(free, const, limit)`, which holds free vars to `max(0, limit - const)` so a hard-breaking pre-fill can never make the model infeasible; the solver just adds nothing that worsens it. Pre-fills count in slot capacity, required-fill, frequency, consecutive, pairing, fairness (both phases) and the optional-fill total. `_to_rota` keeps pre-fills in their exact cell and puts solver names in the remaining empty cells of that role/date in slot order.
+- **Hard SAME pairing:** if either person is pre-filled on a date, the other is *not* forced to serve (forcing could be infeasible); if they don't, the checker reports it as a hard violation from the pre-fill.
+- **Warnings:** the solver never breaks a hard constraint, so every hard violation of the final rota comes from a pre-fill. The CLI prints them under "Warning: pre-filled cells break hard constraints". There is no separate pre-fill warning list in the core; stage 3's `check` can reuse `check_rota`.
+
