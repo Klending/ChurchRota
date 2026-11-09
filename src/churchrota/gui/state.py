@@ -14,6 +14,16 @@ have changes not yet saved.
 Rotas: ``base`` is the rota the solver starts from (an empty rota or an
 uploaded one; its names are kept) and ``rota`` is the one on screen (the base,
 or the solver's result). Pressing Generate again starts from ``base`` again.
+
+Editing the rota: the names in ``base`` are the *pinned* ones, which the
+solver keeps where they are. ``set_cell`` changes a cell of ``rota`` and pins
+the new name (or clears the cell in both); ``pin``/``unpin`` (and
+``pin_all``/``unpin_all``) move a name of ``rota`` into or out of ``base``
+without changing what's on screen. Unpinned names are only the solver's
+suggestion: Generate re-solves them. ``cell_options`` lists who could go in a
+cell and which hard constraints each would break. Nothing stops an edit that
+breaks a constraint; ``set_cell`` returns the violations it added, and the
+checker reports them like any other.
 """
 
 from __future__ import annotations
@@ -75,7 +85,7 @@ def read_upload(reader: Callable[[Path], object], data: bytes, name: str):
 
 # Cell states, for colouring the rota table.
 CELL_FILLED = "filled"  # a name the solver (or an upload) put there
-CELL_PREFILLED = "prefilled"  # a name in the base rota, kept by the solver
+CELL_PREFILLED = "prefilled"  # a pinned name (in the base rota), kept by the solver
 CELL_UNFILLED = "unfilled"  # empty, and needed to reach min_people
 CELL_OPTIONAL = "optional"  # empty, but only an optional slot
 CELL_OFF = "off"  # role not needed that week
@@ -94,6 +104,26 @@ class Summary:
     @property
     def soft_total(self) -> int:
         return sum(v.penalty for v in self.soft)
+
+
+@dataclass
+class Candidate:
+    """Someone who could go in a rota cell, and what putting them there would break."""
+
+    name: str
+    breaks: list[str]  # descriptions of the hard constraints it would break
+    penalty: int  # how much it would add to the soft penalty total
+
+    @property
+    def label(self) -> str:
+        notes = [f"breaks: {', '.join(self.breaks)}"] if self.breaks else []
+        if self.penalty:
+            notes.append(f"soft penalty +{self.penalty}")
+        return self.name + (f" ({'; '.join(notes)})" if notes else "")
+
+
+def _violation_key(v: Violation) -> tuple:
+    return (v.constraint.description, v.message, v.people, v.dates)
 
 
 @dataclass
@@ -289,8 +319,7 @@ class Session:
                 if not problem.active(row.role_key, d):
                     states[(i, d)] = CELL_OFF if value in ("", OFF) else CELL_FILLED
                 elif value and value != OFF:
-                    pre = self.base is not None and self.solved and self.base.filled(i, d)
-                    states[(i, d)] = CELL_PREFILLED if pre else CELL_FILLED
+                    states[(i, d)] = CELL_PREFILLED if self.pinned(i, d) else CELL_FILLED
                 else:
                     key = (*row.role_key, d)
                     if missing.get(key, 0) > 0:
@@ -311,6 +340,96 @@ class Session:
             for d in v.dates:
                 flagged[d].update(norm(p) for p in v.people)
         return {(i, d) for (i, d), value in rota.cells.items() if norm(value) in flagged.get(d, ())}
+
+    # ----- editing the rota -----
+
+    def _start_rota(self) -> None:
+        """Make sure there is a rota to edit (an empty one if there is none)."""
+        if self.rota is None:
+            self.new_empty_rota()
+
+    def _blank(self, row: int, d: date) -> str:
+        """What an empty cell holds: "" on a week the role is needed, ``-`` otherwise."""
+        return "" if self.problem.active(self.rota.rows[row].role_key, d) else OFF
+
+    def pinned(self, row: int, d: date) -> bool:
+        """Is the cell's name pinned (in ``base``), so the solver keeps it?"""
+        return self.base is not None and self.base.filled(row, d)
+
+    def set_cell(self, row: int, d: date, name: str) -> list[Violation]:
+        """Put ``name`` in a cell and pin it, or clear the cell if ``name`` is empty (or ``-``).
+
+        Any name is allowed, even one breaking a hard constraint or not on the
+        teams list (the solver then just leaves the slot to them). Returns the
+        violations (hard and soft) that the rota has now and didn't before.
+        """
+        if self.problem is None:
+            raise DataError("load a valid template, teams list and unavailability file first")
+        self._start_rota()
+        if not (0 <= row < len(self.rota.rows) and d in self.rota.dates):
+            raise DataError("there is no such cell in the rota")
+        constraints = build_constraints(self.problem)
+        before = {_violation_key(v) for v in check_rota(self.problem, self.rota, constraints)}
+        name = " ".join(name.split())
+        value = name if name and name != OFF else self._blank(row, d)
+        self.rota.cells[(row, d)] = value
+        self.base.cells[(row, d)] = value
+        return [v for v in check_rota(self.problem, self.rota, constraints) if _violation_key(v) not in before]
+
+    def pin(self, row: int, d: date) -> None:
+        """Keep the name now in a cell when generating again."""
+        if self.rota is not None and self.rota.filled(row, d):
+            self.base.cells[(row, d)] = self.rota.get(row, d).strip()
+
+    def unpin(self, row: int, d: date) -> None:
+        """Let the solver choose this cell again (the name stays on screen until then)."""
+        if self.base is not None and self.base.filled(row, d):
+            self.base.cells[(row, d)] = self._blank(row, d)
+
+    def pin_all(self) -> None:
+        """Pin every name in the rota."""
+        if self.rota is not None:
+            for (i, d) in list(self.rota.cells):
+                self.pin(i, d)
+
+    def unpin_all(self) -> None:
+        """Unpin every name, so Generate re-solves the whole rota."""
+        if self.rota is not None:
+            for (i, d) in list(self.base.cells):
+                self.unpin(i, d)
+
+    def cell_options(self, row: int, d: date) -> list[Candidate]:
+        """Everyone eligible for the cell's role, best first, with what each would break there.
+
+        Each candidate is tried in the cell in place of whoever is there now,
+        and the checker's result compared with the cell left empty. People
+        breaking no hard constraint come first, then by added soft penalty,
+        then by name.
+        """
+        problem, rota = self.problem, self.rota
+        if problem is None or rota is None:
+            return []
+        role = rota.rows[row].role_key
+        constraints = build_constraints(problem)
+        trial = _copy(rota)
+        trial.cells[(row, d)] = self._blank(row, d)
+        empty = check_rota(problem, trial, constraints)
+        base_keys = {_violation_key(v) for v in empty}
+        base_penalty = sum(v.penalty for v in empty if not v.hard)
+        out = []
+        for person in problem.people:
+            if not problem.eligible(person, role):
+                continue
+            name = problem.name(person)
+            trial.cells[(row, d)] = name
+            violations = check_rota(problem, trial, constraints)
+            breaks = []
+            for v in violations:
+                if v.hard and _violation_key(v) not in base_keys and v.constraint.description not in breaks:
+                    breaks.append(v.constraint.description)
+            penalty = sum(v.penalty for v in violations if not v.hard) - base_penalty
+            out.append(Candidate(name, breaks, max(0, penalty)))
+        return sorted(out, key=lambda c: (bool(c.breaks), c.penalty, norm(c.name)))
 
     def rota_csv(self) -> bytes:
         if self.rota is None:
@@ -382,6 +501,7 @@ def people_roles(teams: TeamsList) -> list[tuple[str, list[tuple[str, list[str]]
 
 __all__ = [
     "CELL_FILLED",
+    "Candidate",
     "CELL_OFF",
     "CELL_OPTIONAL",
     "CELL_PREFILLED",

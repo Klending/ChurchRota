@@ -168,11 +168,12 @@ The page has three tabs, one for each step:
 3. **Rota**:
    - upload the unavailability file. This also sets the rota dates. (Making a Google Form for it comes in a later version.)
    - press **Generate empty rota**, or upload an existing rota whose names should be kept (as with `solve --rota`);
-   - set the time limit and press **Generate**. The rota appears as a table, with dates across and one row per role slot. Unfilled required slots are red, empty optional slots are light grey, roles not needed that week show `-`, names kept from the starting rota are bold, and cells that break a hard constraint are outlined in red;
+   - set the time limit and press **Generate**. The rota appears as a table, with dates across and one row per role slot. Unfilled required slots are red, empty optional slots are light grey, roles not needed that week show `-`, pinned names (kept when you generate) are bold, and cells that break a hard constraint are outlined in red;
    - below the table, a summary shows the same things as `rota check`: slots filled, unfilled required slots, broken constraints, soft penalties and warnings;
-   - press **Save rota as CSV** to download the rota.
+   - click any cell to change it, before or after generating (see below);
+   - press **Save rota as CSV** to download the rota, with your changes.
 
-Pressing **Generate** again starts from the empty or uploaded rota, not from the last result. Problems in an uploaded file are listed under it, with the file and row. The previous file of that kind stays loaded until a valid one is uploaded.
+Pressing **Generate** again starts from the pinned names only, not from the last result. Problems in an uploaded file are listed under it, with the file and row. The previous file of that kind stays loaded until a valid one is uploaded.
 
 To load files at start, pass them as for `solve`:
 
@@ -185,7 +186,13 @@ Other options: `--rota PARTIAL.csv` (a starting rota), `--port N` and `--no-brow
 
 Changes take effect straight away: the problems found in the template and teams list are listed at the top of their tabs (with the row each will be on in the saved file), and the Rota tab uses the edited versions. Renaming or removing a team or role also renames or removes it in the week types, constraints and teams list. A changed template or teams list is marked "changed, not saved yet" until you save it. Text and number fields take effect when you leave them or press Enter.
 
-Editing the rota itself in the app comes in a later version. For now, save it and edit the CSV in a spreadsheet, then upload it again.
+#### Editing the rota
+
+Click a cell of the rota table to change it. The dialog lists the people eligible for that role, best first; each is marked with any hard constraint they would break there (away that week, already on another role, too often, ...) and any soft penalty they would add. To use someone not on the list (say, a visiting speaker), type their name and press Enter. **Clear** empties the cell.
+
+A name you choose is *pinned* (bold): pressing **Generate** keeps it where it is and fills in everything else around it. Names in an uploaded starting rota are pinned too. Names the solver chose are not: **Generate** chooses them again, unless you pin them with **Pin** in the cell's dialog or **Pin all** above the table. **Unpin** (or **Unpin all**) lets the solver choose a cell again; the name stays on screen until the next Generate. So to fix some people in place and re-solve the rest, pin or enter those names and press **Generate**. You can edit before the first Generate too, to put in names that are already decided.
+
+You are never stopped from breaking a constraint. After each change a message says which constraints it broke, the summary is updated, and cells breaking a hard constraint are outlined in red. Pins aren't saved in the CSV: if you upload a saved rota again, all its names are pinned.
 
 ## Running the tests
 

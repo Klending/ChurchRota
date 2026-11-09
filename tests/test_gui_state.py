@@ -121,7 +121,7 @@ def test_only_missing_required_slots_are_flagged_unfilled():
     states = s.cell_states()
     # Door needs one person: Cat in slot 2 covers it, so the empty slot 1 is optional.
     assert states[(1, D[0])] == CELL_OPTIONAL
-    assert states[(2, D[0])] == CELL_FILLED
+    assert states[(2, D[0])] == CELL_PREFILLED  # uploaded names are pinned: the solver keeps them
     assert states[(1, D[2])] == CELL_UNFILLED
     assert any("missing row" in w.message for w in s.issues_for(ROTA))
 
@@ -171,6 +171,83 @@ def test_rota_is_kept_when_inputs_still_fit_and_cleared_when_not():
     assert s.message
 
 
+# ----- editing the rota -----
+
+
+def test_editing_before_generate_starts_a_rota_and_pins_the_name():
+    s = loaded()
+    assert s.rota is None
+    added = s.set_cell(0, D[2], "  Bob ")
+    assert added == []
+    assert s.rota.get(0, D[2]) == "Bob" and s.base.get(0, D[2]) == "Bob"
+    assert s.pinned(0, D[2])
+    assert s.cell_states()[(0, D[2])] == CELL_PREFILLED
+
+
+def test_an_edit_breaking_a_hard_constraint_is_allowed_and_reported():
+    s = loaded()
+    s.new_empty_rota()
+    added = s.set_cell(0, D[0], "Ann")  # Ann is away on the first date
+    assert [v.constraint.description for v in added if v.hard] == ["Only on available weeks"]
+    summary = s.summary()
+    assert summary.hard and s.problem_cells(summary) == {(0, D[0])}
+    # Undoing the edit removes the violation.
+    assert s.set_cell(0, D[0], "") == []
+    assert s.summary().hard == []
+    assert s.rota.get(0, D[0]) == "" and not s.pinned(0, D[0])
+
+
+def test_cell_options_list_eligible_people_with_what_they_break():
+    s = loaded()
+    s.new_empty_rota()
+    s.set_cell(1, D[0], "Ann")
+    options = s.cell_options(0, D[0])  # Tech / Sound on the first date
+    assert [c.name for c in options] == ["Bob", "Ann"]  # Cat isn't eligible; Ann breaks something, so last
+    ann = options[1]
+    assert "Only on available weeks" in ann.breaks and "At most one role per week" in ann.breaks
+    assert "Only on available weeks" in ann.label
+    assert options[0].breaks == [] and options[0].label == "Bob"
+
+
+def test_pins_survive_generate_and_unpinned_names_are_solved_again():
+    s = loaded()
+    s.new_empty_rota()
+    s.set_cell(0, D[2], "Bob")  # the solver would be free to choose Ann here
+    s.set_cell(2, D[2], "Visitor")  # not on the teams list: just takes up the slot
+    s.generate()
+    assert s.rota.get(0, D[2]) == "Bob" and s.rota.get(2, D[2]) == "Visitor"
+    assert s.base.get(0, D[0]) == ""  # solver names aren't pinned
+    solver_cell = (0, D[0])
+    assert s.rota.filled(*solver_cell) and not s.pinned(*solver_cell)
+    assert s.cell_states()[solver_cell] == CELL_FILLED
+
+    s.pin(*solver_cell)
+    assert s.pinned(*solver_cell) and s.cell_states()[solver_cell] == CELL_PREFILLED
+    s.unpin(0, D[2])
+    assert not s.pinned(0, D[2]) and s.rota.get(0, D[2]) == "Bob"  # still shown until the next Generate
+
+    s.pin_all()
+    assert all(s.pinned(i, d) for (i, d) in s.rota.cells if s.rota.filled(i, d))
+    s.unpin_all()
+    assert not any(s.base.filled(i, d) for (i, d) in s.base.cells)
+    assert s.base.cells == s.problem.empty_rota().cells
+
+
+def test_clearing_a_pinned_cell_lets_the_solver_fill_it_and_the_csv_has_the_edits(tmp_path):
+    s = loaded()
+    s.set_cell(0, D[2], "Visitor")
+    s.generate()
+    s.set_cell(0, D[2], "")
+    assert s.rota.get(0, D[2]) == ""
+    assert s.cell_states()[(0, D[2])] == CELL_UNFILLED
+    s.generate()
+    assert s.rota.get(0, D[2]) in ("Ann", "Bob")
+    s.set_cell(1, D[2], "Cat")
+    out = tmp_path / "rota.csv"
+    out.write_bytes(s.rota_csv())
+    assert s.problem.align_rota(read_rota(out), complete=True).get(1, D[2]) == "Cat"
+
+
 def test_nothing_to_do_before_files_are_loaded():
     s = Session()
     with pytest.raises(DataError):
@@ -179,6 +256,9 @@ def test_nothing_to_do_before_files_are_loaded():
         s.generate()
     with pytest.raises(DataError):
         s.rota_csv()
+    with pytest.raises(DataError):
+        s.set_cell(0, D[0], "Ann")
+    assert s.cell_options(0, D[0]) == []
     assert s.summary() is None
     assert s.cell_states() == {}
 

@@ -213,3 +213,85 @@ def test_new_template_replaces_a_loaded_one_after_confirming():
         assert session.problem is None and session.problem_errors
 
     run_page(session, script)
+
+
+# ----- editing the rota -----
+
+
+async def rota_table(user) -> ui.table:
+    """The rota table, once the background refresh after an action has redrawn it."""
+    await asyncio.sleep(0.1)
+    await user.should_see(marker="rota-table")
+    return user.find(marker="rota-table").elements.pop()
+
+
+def test_edit_pin_and_clear_rota_cells():
+    session = example_session()
+    session.new_empty_rota()
+    rota, problem = session.rota, session.problem
+    d = rota.dates[0]
+    row = next(i for i, r in enumerate(rota.rows) if problem.active(r.role_key, d))
+    name = session.cell_options(row, d)[0].name  # breaks nothing
+
+    async def script(user):
+        await user.should_see(marker="rota-table")
+        user.find(marker="rota-table").trigger("cell", {"row": row, "col": "d0"})
+        await user.should_see(marker="cell-select")
+        user.find(marker="cell-select").elements.pop().value = name
+        user.find(marker="cell-set").click()
+        assert session.rota.get(row, d) == name and session.pinned(row, d)
+        table = await rota_table(user)
+        assert table.rows[row]["d0"] == name and "cell-prefilled" in table.rows[row]["c_d0"]
+
+        # Unpin from the cell's dialog, then pin everything again with the button.
+        user.find(marker="rota-table").trigger("cell", {"row": row, "col": "d0"})
+        await user.should_see(marker="cell-unpin")
+        user.find(marker="cell-unpin").click()
+        assert not session.pinned(row, d) and session.rota.get(row, d) == name
+        await user.should_see(marker="pin-all")
+        user.find(marker="pin-all").click()
+        assert session.pinned(row, d)
+
+        # A name not on the teams list is allowed, with a warning, and flagged in the table.
+        user.find(marker="rota-table").trigger("cell", {"row": row, "col": "d0"})
+        await user.should_see(marker="cell-select")
+        select = user.find(marker="cell-select").elements.pop()
+        # Typing a new name adds it to the options in the browser; do the same here.
+        select.set_options({**select.options, "Visiting Speaker": "Visiting Speaker"}, value="Visiting Speaker")
+        user.find(marker="cell-set").click()
+        await user.should_see("This breaks a hard constraint")
+        await user.should_see("Hard constraints broken: 1")
+        table = await rota_table(user)
+        assert "cell-problem" in table.rows[row]["c_d0"]
+
+        # Clearing the cell removes the name and the violation.
+        user.find(marker="rota-table").trigger("cell", {"row": row, "col": "d0"})
+        await user.should_see(marker="cell-clear")
+        user.find(marker="cell-clear").click()
+        assert session.rota.get(row, d) == "" and not session.pinned(row, d)
+        await user.should_see("No hard constraints broken.")
+
+    run_page(session, script)
+
+
+def test_generate_keeps_a_cell_entered_by_hand():
+    session = example_session()
+    session.new_empty_rota()
+    d = session.rota.dates[1]
+    row = next(i for i, r in enumerate(session.rota.rows) if session.problem.active(r.role_key, d))
+    name = session.cell_options(row, d)[-1].name
+
+    async def script(user):
+        user.find(marker="rota-table").trigger("cell", {"row": row, "col": "d1"})
+        await user.should_see(marker="cell-select")
+        user.find(marker="cell-select").elements.pop().value = name
+        user.find(marker="cell-set").click()
+        await user.should_see(marker="generate")
+        user.find(marker="generate").click()
+        await user.should_see("How the solver went", retries=300)
+        assert session.rota.get(row, d) == name
+        user.find(marker="save").click()
+        response = await user.download.next()
+        assert name in response.content.decode()
+
+    run_page(session, script)

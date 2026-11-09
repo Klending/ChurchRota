@@ -6,7 +6,8 @@ One page with three tabs, following the steps in ``docs/plan.md``:
   types and constraints, and save it.
 * **Teams**: load or create the teams list, edit who can do what, and save it.
 * **Rota**: load the unavailability data, start from an empty or uploaded
-  rota, run the solver, see the rota with unfilled cells flagged, and save it.
+  rota, run the solver, see the rota with unfilled cells flagged, edit and
+  pin cells (with warnings of what an edit breaks), and save it.
 
 All the work is done by the ``Session`` in ``state.py``. This module only
 displays it. The app is for one person on their own computer, so there is a
@@ -47,6 +48,8 @@ CSS = """
 .cell-off { background: #f0f0f0; color: #a0a0a0; text-align: center; }
 .cell-prefilled { font-weight: 600; }
 .cell-problem { box-shadow: inset 0 0 0 2px #d92d20; }
+.rota-table td.cell-edit { cursor: pointer; }
+.rota-table td.cell-edit:hover { outline: 2px solid #84adff; outline-offset: -2px; }
 .role-box { border: 1px solid #d0d5dd; border-radius: 6px; padding: 0 2px 0 8px; }
 .legend-swatch { display: inline-block; width: 1.1em; height: 1.1em; border: 1px solid #ddd;
                  vertical-align: middle; margin-right: .3em; }
@@ -667,6 +670,76 @@ class RotaApp:
         self.rota_view.refresh()
         self.rota_inputs.refresh()
 
+    # ----- editing the rota -----
+
+    def open_cell(self, row: int, col: int) -> None:
+        """Show the dialog for changing one rota cell."""
+        s = self.s
+        if self.busy or s.rota is None or not (0 <= row < len(s.rota.rows) and 0 <= col < len(s.rota.dates)):
+            return
+        d, r = s.rota.dates[col], s.rota.rows[row]
+        current = s.rota.get(row, d).strip() if s.rota.filled(row, d) else ""
+        if not current and not s.problem.active(r.role_key, d):
+            self.notify(f"{r.team} / {r.role} isn't needed on {long_date(d)}.")
+            return
+        candidates = s.cell_options(row, d)
+        options = {c.name: c.label for c in candidates}
+        if current and current not in options:
+            options = {current: current, **options}
+        self.dialog.clear()
+        with self.dialog, ui.card().classes("w-[32rem] max-w-full"):
+            role_def = s.problem.role_by_key.get(r.role_key)
+            slot = f" {r.slot}" if role_def is not None and role_def.max_people > 1 else ""
+            ui.label(f"{r.team} / {r.role}{slot}, {long_date(d)}").classes("text-h6")
+            if current:
+                ui.label(f"Now: {current}" + (" (pinned)" if s.pinned(row, d) else " (chosen by the solver)")
+                         ).classes("text-caption text-grey-7")
+            select = ui.select(options, value=current or None, with_input=True, new_value_mode="add-unique",
+                               label="Person").classes("w-full").mark("cell-select")
+            ui.label("People eligible for this role, best first. To use someone not listed, type their "
+                     "name and press Enter. A name you choose is pinned: Generate keeps it."
+                     ).classes("text-caption text-grey-7")
+            with ui.row().classes("w-full justify-end gap-2"):
+                if current:
+                    if s.pinned(row, d):
+                        ui.button("Unpin", icon="lock_open", on_click=lambda: self.apply_pin(row, d, False)
+                                  ).props("flat").mark("cell-unpin")
+                    else:
+                        ui.button("Pin", icon="lock", on_click=lambda: self.apply_pin(row, d, True)
+                                  ).props("flat").mark("cell-pin")
+                    ui.button("Clear", icon="backspace", on_click=lambda: self.apply_cell(row, d, "")
+                              ).props("flat color=negative").mark("cell-clear")
+                ui.button("Cancel", on_click=self.dialog.close).props("flat")
+                ui.button("Set", on_click=lambda: self.apply_cell(row, d, select.value or "")).mark("cell-set")
+        self.dialog.open()
+
+    def apply_cell(self, row: int, d: date, name: str) -> None:
+        """Change a cell, then warn about any constraint the change breaks."""
+        self.dialog.close()
+        try:
+            added = self.s.set_cell(row, d, str(name))
+        except DataError as err:
+            self.notify(str(err), "negative")
+            return
+        self.rota_view.refresh()
+        hard = [v for v in added if v.hard]
+        soft = [v for v in added if not v.hard]
+        if hard:
+            self.notify("This breaks a hard constraint: " + "; ".join(
+                f"{v.constraint.description}: {v.message}" for v in hard), "warning")
+        elif soft:
+            self.notify(f"This adds {sum(v.penalty for v in soft)} to the soft penalties: " + "; ".join(
+                v.message for v in soft), "info")
+
+    def apply_pin(self, row: int, d: date, pin: bool) -> None:
+        self.dialog.close()
+        (self.s.pin if pin else self.s.unpin)(row, d)
+        self.rota_view.refresh()
+
+    def pin_all(self, pin: bool) -> None:
+        self.s.pin_all() if pin else self.s.unpin_all()
+        self.rota_view.refresh()
+
     async def on_generate(self) -> None:
         if self.busy:
             return
@@ -720,6 +793,13 @@ class RotaApp:
                 ui.label("Press Generate to make a rota, or start from an empty or uploaded rota above."
                          ).classes("text-grey-7")
                 return
+            with ui.row().classes("items-center gap-2"):
+                ui.label("Click a cell to change it. Pinned names (bold) are kept when you press Generate; "
+                         "the rest are chosen again.").classes("text-caption text-grey-7")
+                ui.button("Pin all", icon="lock", on_click=lambda: self.pin_all(True)
+                          ).props("flat dense").mark("pin-all")
+                ui.button("Unpin all", icon="lock_open", on_click=lambda: self.pin_all(False)
+                          ).props("flat dense").mark("unpin-all")
             summary = s.summary()
             self.rota_table(summary)
             self.legend()
@@ -758,15 +838,24 @@ class RotaApp:
                     value = "-"
                 elif state == CELL_OPTIONAL:
                     value = ""
-                classes = f"cell-{state}" + (" cell-problem" if (i, d) in bad else "")
+                editable = state != CELL_OFF or rota.filled(i, d)
+                classes = f"cell-{state}" + (" cell-problem" if (i, d) in bad else "") + (
+                    " cell-edit" if editable else "")
                 row[f"d{j}"] = value
                 row[f"c_d{j}"] = classes
             rows.append(row)
         table = ui.table(rows=rows, columns=columns).props("dense flat bordered separator=cell")
         table.classes("w-full rota-table").mark("rota-table")
         table.add_slot("body-cell", r"""
-            <q-td :props="props" :class="props.row['c_' + props.col.name]">{{ props.value }}</q-td>
+            <q-td :props="props" :class="props.row['c_' + props.col.name]"
+                  @click="() => $parent.$emit('cell', {row: props.row.id, col: props.col.name})">{{ props.value }}</q-td>
         """)
+        table.on("cell", self.on_cell)
+
+    def on_cell(self, e: events.GenericEventArguments) -> None:
+        col = str(e.args.get("col", ""))
+        if col.startswith("d") and col[1:].isdigit():
+            self.open_cell(int(e.args["row"]), int(col[1:]))
 
     @staticmethod
     def legend() -> None:
@@ -774,7 +863,7 @@ class RotaApp:
             for cls, text in (("cell-unfilled", "Required slot not filled"),
                               ("cell-optional", "Optional slot, empty"),
                               ("cell-off", "Not needed that week"),
-                              ("cell-prefilled", "Kept from the starting rota (bold)"),
+                              ("cell-prefilled", "Pinned: kept when you generate (bold)"),
                               ("cell-problem", "Breaks a hard constraint")):
                 with ui.row().classes("items-center gap-0"):
                     ui.html(f'<span class="legend-swatch {cls}"></span>')
@@ -798,8 +887,9 @@ class RotaApp:
                 title = f"Hard constraints broken: {len(sm.hard)}"
                 with ui.expansion(title, icon="error", value=True).classes("w-full text-negative"):
                     if s.solved:
-                        ui.label("The solver never breaks a hard constraint, so these come from names in the "
-                                 "starting rota. They were kept as given.").classes("text-caption text-black")
+                        ui.label("The solver never breaks a hard constraint, so these come from pinned names "
+                                 "(uploaded or entered by hand). They were kept as given."
+                                 ).classes("text-caption text-black")
                     for v in sm.hard:
                         ui.label(f"{v.constraint.description}: {v.message}").classes("text-black")
             else:
