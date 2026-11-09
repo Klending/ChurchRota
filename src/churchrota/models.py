@@ -44,6 +44,7 @@ class RoleDef:
     role: str
     min_people: int
     max_people: int
+    line: int | None = field(default=None, compare=False)  # file row, when read from a CSV
 
     @property
     def key(self) -> RoleKey:
@@ -60,6 +61,7 @@ class WeekTypeOff:
 
     team: str
     role: str | None
+    line: int | None = field(default=None, compare=False)  # file row, when read from a CSV
 
 
 @dataclass(frozen=True)
@@ -73,6 +75,7 @@ class ConstraintDef:
     strength: Strength
     weight: int
     enabled: bool = True
+    line: int | None = field(default=None, compare=False)  # file row, when read from a CSV
 
 
 @dataclass
@@ -81,6 +84,7 @@ class Template:
     # normalised week type name -> (display name, things switched off)
     week_types: dict[str, tuple[str, list[WeekTypeOff]]] = field(default_factory=dict)
     constraints: list[ConstraintDef] = field(default_factory=list)
+    source: str | None = None  # file it was read from
 
     def team_names(self) -> list[str]:
         """Team display names in template order."""
@@ -96,16 +100,30 @@ class Person:
     roles: set[RoleKey] = field(default_factory=set)
 
 
+@dataclass(frozen=True)
+class TeamEntry:
+    """One row of the teams list, as written."""
+
+    name: str
+    team: str
+    role: str
+    line: int | None = field(default=None, compare=False)  # file row, when read from a CSV
+
+
 @dataclass
 class TeamsList:
     # normalised name -> Person
     people: dict[str, Person] = field(default_factory=dict)
+    # Every row as written, including duplicates (for validation).
+    entries: list[TeamEntry] = field(default_factory=list)
+    source: str | None = None
 
 
 @dataclass(frozen=True)
 class RotaDate:
     date: date
     week_type: str | None = None
+    line: int | None = field(default=None, compare=False)  # file row, when read from a CSV
 
 
 @dataclass
@@ -116,6 +134,7 @@ class Response:
     unavailable: set[date] = field(default_factory=set)
     linked_with: str | None = None
     link_type: LinkType | None = None
+    line: int | None = field(default=None, compare=False)  # file row, when read from a CSV
 
 
 @dataclass
@@ -123,6 +142,9 @@ class Unavailability:
     dates: list[RotaDate]
     # normalised name -> Response
     responses: dict[str, Response] = field(default_factory=dict)
+    # Every PERSON row in file order, including repeats (the last one wins in ``responses``).
+    person_rows: list[Response] = field(default_factory=list)
+    source: str | None = None
 
 
 OFF = "-"  # rota cell value for a role not needed that week
@@ -148,6 +170,7 @@ class Rota:
     cells: dict[tuple[int, date], str] = field(default_factory=dict)
     # File line number of each row, when the rota was read from a CSV.
     lines: list[int] = field(default_factory=list)
+    source: str | None = None
 
     def get(self, row: int, d: date) -> str:
         return self.cells.get((row, d), "")

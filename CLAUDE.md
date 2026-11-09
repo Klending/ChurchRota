@@ -29,7 +29,7 @@ A stage is done when:
 |---|---|---|---|
 | 1 | Solver and CLI | Done | See notes below. |
 | 2 | Partial rotas | Done | See notes below. |
-| 3 | Validation and `check` | Not started | |
+| 3 | Validation and `check` | Done | See notes below. |
 | 4 | Basic GUI | Not started | |
 | 5 | Template and teams editing | Not started | |
 | 6 | Rota editing | Not started | |
@@ -49,3 +49,9 @@ A stage is done when:
 - **Hard SAME pairing:** if either person is pre-filled on a date, the other is *not* forced to serve (forcing could be infeasible); if they don't, the checker reports it as a hard violation from the pre-fill.
 - **Warnings:** the solver never breaks a hard constraint, so every hard violation of the final rota comes from a pre-fill. The CLI prints them under "Warning: pre-filled cells break hard constraints". There is no separate pre-fill warning list in the core; stage 3's `check` can reuse `check_rota`.
 
+### Stage 3 notes
+- **Layout:** `issues.py` (`Issue` with severity, file and row; `DataError` carries a list of issues; `csvio` re-exports it). `validation.py` holds the cross-row and cross-file checks and `load_problem()`/`build_problem()`, which read, validate and combine the three files, raising one `DataError` listing every error. `problem.warnings` then holds every warning (validation's plus `Problem`'s own about ignored people and links), as `Issue`s ordered by file and row. Front ends should use `load_problem`/`build_problem`, not construct `Problem` directly (tests still do, for brevity).
+- **Readers** check everything that's one row at a time (enums, numbers, dates, empty required fields, ROLE ranges, the shape of CONSTRAINT rows), skip a bad row and carry on, then raise all errors at once. `load_problem` reads all three files before raising, so errors from every file are reported together. Model rows carry `line` (excluded from equality) and models carry `source`, for messages.
+- **Rules chosen beyond the plan's list:** errors for a duplicate ROLE, duplicate DATE, no DATE rows, WEEK_TYPE naming an unknown team/role, `max_people` < 1, negative `min_people`, `TEAM_FREQUENCY` with a role, `ROLE_FREQUENCY` without both, `TOTAL_FREQUENCY`/`PAIRING` with a team or role, `CONSECUTIVE` with a role but no team, a frequency rule without `per_weeks` >= 1, `SOFT` without `weight` >= 1 (example/README says weight is required for SOFT). Warnings for a repeated PERSON row (last wins), a self-link, and a `link_type` without `linked_with`.
+- **Rota structure:** `align_rota(partial, complete=..., warnings=...)` reports every mismatch at once with file and row. Extra/unknown dates, rows, slots and duplicate rows are always errors. Missing date columns or rows are errors for `check` (`complete=True`, as example/README says the date columns must match) but only warnings for `solve --rota`, where they count as empty (stage 2 behaviour, and `example/rota.csv` is header-only).
+- **`rota check`** prints fill counts and unfilled required slots, hard violations, soft penalties and warnings, using `check_rota`. Exit code 0 = no hard violation, 1 = hard violation(s), 2 = invalid input. The summary printing in `cli.py` is split into `print_fill`/`print_soft`/`print_warnings`, shared by `solve` and `check`.

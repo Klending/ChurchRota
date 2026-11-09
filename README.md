@@ -10,7 +10,7 @@ A tool for building Sunday rotas for a church. It handles:
 
 At first it will run from the command line. A browser-based interface built with NiceGUI will follow. See [`docs/plan.md`](docs/plan.md) for the full plan and project stages.
 
-> **Status:** early development. The command-line solver (`rota solve`) works, including starting from a partially filled rota. Input validation, `rota check` and the GUI are still to come.
+> **Status:** early development. The command line works: `rota solve` (including starting from a partially filled rota) and `rota check`, with all input files validated. The GUI is still to come.
 
 ## Data files
 
@@ -81,7 +81,8 @@ To decide some slots yourself, pass a rota CSV with those names already in it us
 - Pre-filled names count towards everything: the number of people in a slot, how often someone serves, consecutive weeks, pairing and fairness. For example, if someone is pre-filled up to their frequency limit, the solver won't give them any more slots.
 - If a pre-filled name breaks a hard constraint (the person is unavailable, isn't eligible for the role, serves twice that week, is over a hard limit, or isn't on the teams list at all), it is still kept. The summary lists each one as a warning, and the solver adds nothing that would make it worse.
 - Empty cells and `-` cells on weeks the role is needed are both filled by the solver. Rows and date columns left out of the file count as empty.
-- It's an error (exit code 2) if the partial rota has a date column that isn't one of the rota dates, or a row whose team, role or slot isn't in the template, because the names there would have nowhere to go. Columns other than `team`, `role` and `slot` must be dates.
+- It's an error (exit code 2) if the partial rota has a date column that isn't one of the rota dates, or a row whose team, role or slot isn't in the template (or appears twice), because the names there would have nowhere to go. Columns other than `team`, `role` and `slot` must be dates.
+- Rows and date columns left out of the partial rota are listed as warnings, in case that wasn't intended.
 
 #### The summary
 
@@ -105,7 +106,48 @@ How the solver decides: hard constraints are never broken, and slots are left em
 
 The solver runs on several threads within the time limit. Running again with the same files and `--seed` gives the same rota when the solver finishes every step before the time limit. If it runs out of time on a step, a second run can give a different rota of the same quality. A longer `--time-limit` makes this less likely.
 
-Not available yet: `rota check` and `rota gui`.
+### Checking a rota
+
+After editing a rota by hand, check it against the same files:
+
+```
+./rota check --template example/template.csv --teams example/teams.csv \
+             --unavailability example/unavailability.csv --rota rota.csv
+```
+
+`check` doesn't change the rota. It prints:
+
+- how many required and optional slots are filled, and every required slot left empty (an empty cell, or a `-` on a week the role is needed);
+- every hard constraint broken: someone unavailable, not eligible for the role, not on the teams list, serving twice in a week, in a role switched off that week, or over a hard frequency, consecutive-weeks or pairing limit;
+- the soft constraint penalties, and exactly which assignments caused them;
+- data warnings.
+
+Here the rota must match the template and dates exactly: one column per rota date and one row per team, role and slot. Anything missing or extra is an error.
+
+The exit code is 0 if no hard constraint is broken, 1 if one is, and 2 if an input file is invalid.
+
+### Input file problems
+
+Both commands check all the input files before doing anything else. Every problem found is listed, with the file and row, so you can fix them all in one go.
+
+Errors stop the command (exit code 2). For example:
+
+- a file that can't be read, or is missing a column;
+- an unknown `record_type`, `rule`, `strength`, `link_type` or `enabled` value, or a number or date that isn't valid;
+- in the template: a role given twice, a role with `max_people` less than `min_people`, a week type or constraint naming a team or role that isn't in a ROLE row, or a constraint missing what it needs (for example a `TEAM_FREQUENCY` without a team, a frequency rule without `per_weeks`, or a `SOFT` constraint without a `weight`);
+- in the teams list: a team or role that isn't in the template;
+- in the unavailability file: no DATE rows, the same date twice, a week type the template doesn't define, or an unavailable date that isn't one of the DATE rows.
+
+Warnings are printed with the results, and the command carries on:
+
+- the same name, team and role twice in the teams list;
+- a role nobody on the teams list can do;
+- people in the unavailability file who aren't on the teams list (ignored until they are added);
+- a link to someone not on the teams list, a link without a `link_type`, or a person linked with themselves (the link is ignored);
+- someone with more than one response (the last one is used);
+- people on the teams list with no response (treated as available every week).
+
+Not available yet: `rota gui`.
 
 ### GUI
 

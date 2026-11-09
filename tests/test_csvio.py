@@ -130,7 +130,7 @@ def test_problem_warnings(make_problem):
             person("Stranger"),
         ],
     )
-    text = "\n".join(p.warnings)
+    text = "\n".join(map(str, p.warnings))
     assert "Stranger is in the unavailability file but not on the teams list" in text
     assert "linked with Zed, who is not on the teams list" in text
     assert "Bob is linked with Ann but has no link_type" in text
