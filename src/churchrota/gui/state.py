@@ -52,10 +52,11 @@ from ..csvio import (
     read_unavailability,
     teams_rows,
     template_rows,
+    unavailability_rows,
     write_rota,
 )
 from ..issues import DataError, Issue
-from ..models import OFF, ConstraintDef, Rota, Rule, Strength, TeamsList, Template, Unavailability, norm
+from ..models import OFF, ConstraintDef, Rota, RotaDate, Rule, Strength, TeamsList, Template, Unavailability, norm
 from ..problem import Problem
 from ..solver import PhaseResult, solve
 from ..validation import build_problem, check_teams, check_template
@@ -139,7 +140,7 @@ class Session:
     problem_errors: list[Issue] = field(default_factory=list)
     input_warnings: list[Issue] = field(default_factory=list)
     problem: Problem | None = None
-    edited: set[str] = field(default_factory=set)  # TEMPLATE / TEAMS with unsaved changes
+    edited: set[str] = field(default_factory=set)  # TEMPLATE / TEAMS / UNAVAILABILITY with unsaved changes
 
     base: Rota | None = None
     rota: Rota | None = None
@@ -208,11 +209,53 @@ class Session:
         self.update(template=template, teams=teams)
 
     def csv_for(self, kind: str) -> bytes:
-        """The template or teams list as CSV, for saving."""
+        """The template, teams list or unavailability file as CSV, for saving."""
         obj = getattr(self, kind)
         if obj is None:
             raise DataError(f"there is no {kind} to save")
-        return csv_bytes(template_rows(obj) if kind == TEMPLATE else teams_rows(obj))
+        rows = {TEMPLATE: template_rows, TEAMS: teams_rows, UNAVAILABILITY: unavailability_rows}[kind]
+        return csv_bytes(rows(obj))
+
+    def week_type_options(self) -> list[str]:
+        """The week types defined in the template, by name, in template order."""
+        return [name for name, _ in self.template.week_types.values()] if self.template else []
+
+    def set_week_type(self, d: date, week_type: str | None) -> list[tuple[int, str]]:
+        """Mark a rota date as a special week (a week type from the template), or normal (``None``/``""``).
+
+        Changes the DATE row of the unavailability file (marked unsaved) and
+        rebuilds the problem, keeping the rota. In cells the week type
+        switches off, unpinned (solver) names are cleared to ``-``; pinned
+        names stay (the checker reports them) and are returned as
+        ``(row, name)`` so the caller can tell the user.
+        """
+        if self.problem is None or self.unavailability is None:
+            raise DataError("load a valid template, teams list and unavailability file first")
+        if d not in self.problem.dates:
+            raise DataError(f"{d.isoformat()} is not a rota date")
+        name = None
+        if week_type:
+            match = self.template.week_types.get(norm(week_type))
+            if match is None:
+                raise DataError(f"week type {week_type!r} is not defined in the template")
+            name = match[0]
+        u = self.unavailability
+        dates = [RotaDate(rd.date, name, line=rd.line) if rd.date == d else rd for rd in u.dates]
+        self.unavailability = Unavailability(dates=dates, responses=u.responses, person_rows=u.person_rows,
+                                             source=u.source)
+        self.edited.add(UNAVAILABILITY)
+        self._rebuild()
+        kept: list[tuple[int, str]] = []
+        if self.rota is None or self.problem is None:
+            return kept
+        for i, row in enumerate(self.rota.rows):
+            if self.problem.active(row.role_key, d) or not self.rota.filled(i, d):
+                continue
+            if self.pinned(i, d):
+                kept.append((i, self.base.get(i, d).strip()))
+            else:
+                self.rota.cells[(i, d)] = OFF
+        return kept
 
     def file_name(self, kind: str) -> str:
         """The name to save a file as: the name it was loaded as, or the default."""

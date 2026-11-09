@@ -6,7 +6,7 @@ from datetime import date
 
 import pytest
 
-from churchrota.csvio import read_rota, read_teams, read_template
+from churchrota.csvio import csv_bytes, read_rota, read_teams, read_template, read_unavailability, unavailability_rows
 from churchrota.issues import DataError
 from churchrota.models import ConstraintDef, Rule, Strength
 from churchrota.gui.state import (
@@ -276,3 +276,48 @@ def test_display_helpers():
         ("Bob", [("Tech", ["Sound"])]),
         ("Cat", [("Welcome", ["Door"])]),
     ]
+
+
+# ----- marking special weeks on the rota grid -----
+
+
+def test_set_week_type_switches_roles_off_and_on():
+    s = loaded()
+    s.new_empty_rota()
+    door = s.rota.rows[1].role_key
+    s.set_cell(1, D[2], "Cat")  # pinned
+    s.rota.cells[(2, D[2])] = "Ann"  # as if the solver chose her
+    s.rota.cells[(0, D[2])] = "Bob"  # Tech isn't affected
+
+    kept = s.set_week_type(D[2], "quiet")
+    assert kept == [(1, "Cat")]
+    assert s.problem.week_type_of[D[2]] == "Quiet" and not s.problem.active(door, D[2])
+    assert s.rota.get(2, D[2]) == "-" and s.rota.get(1, D[2]) == "Cat" and s.pinned(1, D[2])
+    assert s.rota.get(0, D[2]) == "Bob"
+    assert s.cell_states()[(2, D[2])] == CELL_OFF
+    assert any("Cat" in v.people for v in s.summary().hard)
+    assert UNAVAILABILITY in s.edited
+
+    s.set_week_type(D[1], None)  # back to normal: Door is needed again
+    assert s.problem.active(door, D[1]) and s.rota.get(1, D[1]) == "" and s.base.get(1, D[1]) == ""
+    assert s.cell_states()[(1, D[1])] == CELL_UNFILLED
+
+    with pytest.raises(DataError):
+        s.set_week_type(D[0], "Christmas")
+
+
+def test_saved_unavailability_round_trips_with_week_types():
+    s = loaded()
+    s.set_week_type(D[2], "Quiet")
+    saved = s.csv_for(UNAVAILABILITY)
+    back = read_upload(read_unavailability, saved, "u.csv")
+    assert back.dates == s.unavailability.dates
+    assert [rd.week_type for rd in back.dates] == [None, "Quiet", "Quiet"]
+    assert back.person_rows == s.unavailability.person_rows
+    s.load(UNAVAILABILITY, saved, "u.csv")
+    assert UNAVAILABILITY not in s.edited and s.problem.week_type_of[D[2]] == "Quiet"
+
+    example = read_unavailability(EXAMPLE / "unavailability.csv")
+    again = read_upload(read_unavailability, csv_bytes(unavailability_rows(example)), "x.csv")
+    assert again.dates == example.dates and again.person_rows == example.person_rows
+    assert again.responses == example.responses

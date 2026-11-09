@@ -124,7 +124,7 @@ Each field (team, role, number) will be editable. It will also be possible to ad
 3. **Rota**: Get unavailability data and generate rota.
 Initially this tab will be empty, with two options, either "Create unavailability form" or "Upload unavailability data".
 
-   If "Create unavailability form" is chosen then the user will be asked to input dates for the rota, and indicate if any of these are special Sundays as defined in the Config tab. When this is ready, the Google Form will be created and two links provided: one to share with others to fill in, one to view the responses. There will then be a "Get unavailability data" button, which will retrieve the data. The location of the form must persist between sessions (see stage 7), as it may be a few weeks between creating the form and fetching the final data.
+   If "Create unavailability form" is chosen then the user will be asked to input dates for the rota. Special Sundays aren't needed for gathering unavailability, so they aren't marked here: that is done on the rota grid (see below). When this is ready, the Google Form will be created and two links provided: one to share with others to fill in, one to view the responses. There will then be a "Get unavailability data" button, which will retrieve the data. The location of the form must persist between sessions (see stage 7), as it may be a few weeks between creating the form and fetching the final data.
 
    "Upload unavailability data" simply allows the loading of a pre-filled .csv file. In this case, dates for the rota will be determined by the unavailability .csv.
 
@@ -133,6 +133,8 @@ Initially this tab will be empty, with two options, either "Create unavailabilit
    There will then be a "Generate" button, which will attempt to solve the rota, and present the user with a table of the result, with dates across the columns, roles down the rows, and one individual's name per cell. Where multiple people do a role this will take multiple rows, i.e. if there are 4 welcomer helpers, then there will be 4 rows. Any cells which could not be filled will be flagged to the user.
 
    This table will be editable, with the ability to check its validity, however the user will not be prevented from breaking the constraints if they choose. It may be edited before the Generate button is clicked to add in predecided allocations.
+
+   Special Sundays (week types defined in the Config tab, e.g. "All Age Sunday") are marked by clicking a date in the header row of the rota grid, once an empty or uploaded rota is showing, before or after Generate. The chosen week type shows in red under the date, and the roles it switches off show `-`. The week type is stored in the DATE rows of the unavailability data (its `week_type` column), so an uploaded file's week types are the starting point, and the updated file can be saved with "Save unavailability CSV".
 
    The final rota will be saveable as a .csv file.
 

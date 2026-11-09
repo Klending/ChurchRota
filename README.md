@@ -194,6 +194,10 @@ A name you choose is *pinned* (bold): pressing **Generate** keeps it where it is
 
 You are never stopped from breaking a constraint. After each change a message says which constraints it broke, the summary is updated, and cells breaking a hard constraint are outlined in red. Pins aren't saved in the CSV: if you upload a saved rota again, all its names are pinned.
 
+#### Special Sundays
+
+Click a date in the table's header row to mark that Sunday as a special week (one of the week types defined on the Config tab, such as an All-Age service) or back to a normal week. The week type shows in red under the date, and the roles it switches off show `-` and are left out when you generate. Names the solver had put in those cells are removed; pinned names are kept (and flagged as breaking a hard constraint) so you can decide what to do with them. Week types start from the `week_type` column of the unavailability file's DATE rows, and the rota CSV can't hold them, so to keep a change press **Save unavailability CSV** (under the unavailability file) and upload that file next time.
+
 ## Running the tests
 
 Install the test dependencies into the app's virtual environment (run `./rota` once first so that `.venv` exists), then run pytest:

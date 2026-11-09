@@ -631,6 +631,13 @@ class RotaApp:
                     ui.tooltip("Coming in a later version")
                 self.uploader(UNAVAILABILITY)
             self.loaded_line(UNAVAILABILITY)
+            if UNAVAILABILITY in s.edited:
+                def save_unavailability() -> None:
+                    ui.download.content(s.csv_for(UNAVAILABILITY), s.file_name(UNAVAILABILITY), "text/csv")
+                    s.mark_saved(UNAVAILABILITY)
+                    self.rota_inputs.refresh()
+                ui.button("Save unavailability CSV", icon="download", on_click=save_unavailability
+                          ).props("outline").mark("save-unavailability")
             u = s.unavailability
             if u is not None and u.dates:
                 dates = sorted(u.dates, key=lambda rd: rd.date)
@@ -794,8 +801,8 @@ class RotaApp:
                          ).classes("text-grey-7")
                 return
             with ui.row().classes("items-center gap-2"):
-                ui.label("Click a cell to change it. Pinned names (bold) are kept when you press Generate; "
-                         "the rest are chosen again.").classes("text-caption text-grey-7")
+                ui.label("Click a cell to change it, or a date to mark a special week. Pinned names (bold) "
+                         "are kept when you press Generate; the rest are chosen again.").classes("text-caption text-grey-7")
                 ui.button("Pin all", icon="lock", on_click=lambda: self.pin_all(True)
                           ).props("flat dense").mark("pin-all")
                 ui.button("Unpin all", icon="lock_open", on_click=lambda: self.pin_all(False)
@@ -815,9 +822,8 @@ class RotaApp:
             {"name": "role", "label": "Role", "field": "role", "align": "left"},
         ]
         for j, d in enumerate(rota.dates):
-            wt = problem.week_type_of.get(d)
-            label = short_date(d) + (f" ({wt})" if wt else "")
-            columns.append({"name": f"d{j}", "label": label, "field": f"d{j}", "align": "left"})
+            columns.append({"name": f"d{j}", "label": short_date(d), "field": f"d{j}", "align": "left",
+                            "date": True, "wt": problem.week_type_of.get(d) or ""})
         rows = []
         prev_team = prev_role = None
         for i, r in enumerate(rota.rows):
@@ -850,12 +856,69 @@ class RotaApp:
             <q-td :props="props" :class="props.row['c_' + props.col.name]"
                   @click="() => $parent.$emit('cell', {row: props.row.id, col: props.col.name})">{{ props.value }}</q-td>
         """)
+        table.add_slot("header-cell", r"""
+            <q-th :props="props" :class="props.col.date ? 'cursor-pointer' : ''"
+                  @click="() => { if (props.col.date) $parent.$emit('date', {col: props.col.name}) }">
+              {{ props.col.label }}
+              <div v-if="props.col.wt" class="text-negative text-caption">{{ props.col.wt }}</div>
+            </q-th>
+        """)
         table.on("cell", self.on_cell)
+        table.on("date", self.on_date)
 
     def on_cell(self, e: events.GenericEventArguments) -> None:
         col = str(e.args.get("col", ""))
         if col.startswith("d") and col[1:].isdigit():
             self.open_cell(int(e.args["row"]), int(col[1:]))
+
+    def on_date(self, e: events.GenericEventArguments) -> None:
+        col = str(e.args.get("col", ""))
+        if col.startswith("d") and col[1:].isdigit():
+            self.open_date(int(col[1:]))
+
+    def open_date(self, col: int) -> None:
+        """Show the dialog for marking a rota date as a special week (or a normal one)."""
+        s = self.s
+        if self.busy or s.rota is None or not 0 <= col < len(s.rota.dates):
+            return
+        d = s.rota.dates[col]
+        names = s.week_type_options()
+        self.dialog.clear()
+        with self.dialog, ui.card().classes("w-96 max-w-full"):
+            ui.label(f"Week type for {long_date(d)}").classes("text-h6")
+            if not names:
+                ui.label("The template defines no week types. Add them on the Config tab.")
+                with ui.row().classes("w-full justify-end"):
+                    ui.button("Close", on_click=self.dialog.close).props("flat")
+            else:
+                options = {"": "Normal week", **{n: n for n in names}}
+                radio = ui.radio(options, value=s.problem.week_type_of.get(d) or "").mark("week-type-radio")
+                ui.label("A week type switches off the roles the template says it doesn't need. "
+                         "It's kept in the unavailability file: save that to keep it."
+                         ).classes("text-caption text-grey-7")
+                with ui.row().classes("w-full justify-end"):
+                    ui.button("Cancel", on_click=self.dialog.close).props("flat")
+                    ui.button("Set", on_click=lambda: self.apply_week_type(d, radio.value)).mark("week-type-set")
+        self.dialog.open()
+
+    def apply_week_type(self, d: date, week_type: str | None) -> None:
+        self.dialog.close()
+        s = self.s
+        try:
+            kept = s.set_week_type(d, week_type or None)
+        except DataError as err:
+            self.notify(str(err), "negative")
+            return
+        with self.root:
+            self.rota_inputs.refresh()
+            self.rota_view.refresh()
+        if s.message:
+            self.notify(s.message, "warning")
+        elif kept:
+            rows = s.rota.rows
+            self.notify(f"Pinned names kept in roles not needed on {long_date(d)} (shown as problems; clear "
+                        "them if they shouldn't serve): " + "; ".join(
+                            f"{rows[i].team} / {rows[i].role}: {name}" for i, name in kept), "warning")
 
     @staticmethod
     def legend() -> None:

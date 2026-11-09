@@ -364,6 +364,9 @@ TEMPLATE_COLUMNS = (
     "rule", "per_weeks", "strength", "weight", "enabled",
 )
 TEAMS_COLUMNS = ("name", "team", "role")
+UNAVAILABILITY_COLUMNS = (
+    "record_type", "date", "week_type", "name", "unavailable_dates", "linked_with", "link_type",
+)
 
 
 def template_rows(template: Template) -> list[list[str]]:
@@ -400,6 +403,20 @@ def teams_rows(teams: TeamsList) -> list[list[str]]:
     return [list(TEAMS_COLUMNS)] + [[e.name, e.team, e.role] for e in teams.entries]
 
 
+def unavailability_rows(data: Unavailability) -> list[list[str]]:
+    """The unavailability file as CSV rows (header first): DATE rows by date, then every PERSON row as written.
+
+    Unavailable dates are written sorted, separated by ``;``.
+    """
+    rows = [list(UNAVAILABILITY_COLUMNS)]
+    for rd in sorted(data.dates, key=lambda rd: rd.date):
+        rows.append(["DATE", rd.date.isoformat(), rd.week_type or "", "", "", "", ""])
+    for r in data.person_rows:
+        rows.append(["PERSON", "", "", r.name, ";".join(d.isoformat() for d in sorted(r.unavailable)),
+                     r.linked_with or "", r.link_type.value if r.link_type else ""])
+    return rows
+
+
 def csv_bytes(rows: list[list[str]]) -> bytes:
     """CSV rows as UTF-8 bytes, written exactly as the ``write_*`` functions write files."""
     out = io.StringIO(newline="")
@@ -420,6 +437,10 @@ def write_teams(teams: TeamsList, path: str | Path) -> None:
     _write(teams_rows(teams), path)
 
 
+def write_unavailability(data: Unavailability, path: str | Path) -> None:
+    _write(unavailability_rows(data), path)
+
+
 __all__ = [
     "DataError",
     "csv_bytes",
@@ -429,7 +450,9 @@ __all__ = [
     "read_unavailability",
     "template_rows",
     "teams_rows",
+    "unavailability_rows",
     "write_rota",
     "write_teams",
     "write_template",
+    "write_unavailability",
 ]

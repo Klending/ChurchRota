@@ -295,3 +295,29 @@ def test_generate_keeps_a_cell_entered_by_hand():
         assert name in response.content.decode()
 
     run_page(session, script)
+
+
+def test_click_a_date_to_mark_a_special_week():
+    session = example_session()
+    session.new_empty_rota()
+    rota, problem = session.rota, session.problem
+    week_type = session.week_type_options()[0]
+    j = next(j for j, d in enumerate(rota.dates) if not problem.week_type_of.get(d))
+    d = rota.dates[j]
+
+    async def script(user):
+        await user.should_see(marker="rota-table")
+        user.find(marker="rota-table").trigger("date", {"col": f"d{j}"})
+        await user.should_see(marker="week-type-radio")
+        user.find(marker="week-type-radio").elements.pop().value = week_type
+        user.find(marker="week-type-set").click()
+        assert session.problem.week_type_of[d] == week_type
+        table = await rota_table(user)
+        assert next(c for c in table.columns if c["name"] == f"d{j}")["wt"] == week_type
+        off = [i for i, r in enumerate(session.rota.rows) if not session.problem.active(r.role_key, d)]
+        assert off and all(table.rows[i][f"d{j}"] == "-" for i in off)
+        await user.should_see(marker="save-unavailability")
+        user.find(marker="save-unavailability").click()
+        assert "unavailability" not in session.edited
+
+    run_page(session, script)
