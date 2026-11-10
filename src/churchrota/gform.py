@@ -20,12 +20,13 @@ from __future__ import annotations
 import base64
 import json
 import os
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Callable
 
 from .models import LinkType, Response, RotaDate, Unavailability, norm
+from .paths import client_file_dirs, settings_dir
 
 SCOPES = [
     "openid",
@@ -51,26 +52,27 @@ class GoogleError(Exception):
     """Something to tell the user about Google sign-in or the form."""
 
 
-def project_root() -> Path:
-    """The ChurchRota folder (the package is installed from it in editable mode)."""
-    return Path(__file__).resolve().parents[2]
+def find_client_file(folders: Path | list[Path]) -> Path:
+    """The OAuth client file: ``google_client.json`` or a single ``client_secret*.json``.
 
-
-def find_client_file(folder: Path) -> Path:
-    """The OAuth client file in ``folder``: ``google_client.json`` or a single ``client_secret*.json``."""
-    named = folder / CLIENT_NAME
-    if named.is_file():
-        return named
-    found = sorted(folder.glob("client_secret*.json"))
-    if len(found) == 1:
-        return found[0]
-    if not found:
-        raise GoogleError(
-            f"No Google OAuth client file found in {folder}. Download the Desktop-app client JSON "
-            f"from Google Cloud into that folder (see 'Google Form setup' in README.md), "
-            f"or name it {CLIENT_NAME}.")
-    raise GoogleError(f"Several client_secret*.json files in {folder}: keep one, or rename the one to "
-                      f"use to {CLIENT_NAME}.")
+    ``folders`` is one folder or several, searched in order; the first that has a file wins.
+    """
+    folders = [Path(folders)] if isinstance(folders, (str, Path)) else [Path(f) for f in folders]
+    for folder in folders:
+        named = folder / CLIENT_NAME
+        if named.is_file():
+            return named
+        found = sorted(folder.glob("client_secret*.json"))
+        if len(found) == 1:
+            return found[0]
+        if found:
+            raise GoogleError(f"Several client_secret*.json files in {folder}: keep one, or rename the one to "
+                              f"use to {CLIENT_NAME}.")
+    where = folders[0] if folders else Path(".")
+    raise GoogleError(
+        f"No Google OAuth client file found in {where}. Download the Desktop-app client JSON "
+        f"from Google Cloud into that folder (see 'Google Form setup' in README.md), "
+        f"or name it {CLIENT_NAME}.")
 
 
 def date_label(d: date) -> str:
@@ -350,13 +352,25 @@ def _build_service(credentials):
 
 @dataclass
 class GoogleForms:
-    """Sign-in, the remembered form, and fetching its responses, for one app folder."""
+    """Sign-in, the remembered form, and fetching its responses.
 
-    folder: Path = field(default_factory=project_root)
+    ``folder`` holds the settings file (default: ``paths.settings_dir()``). The client file is
+    looked for in ``client_folders``: by default ``paths.client_file_dirs()``, or just ``folder``
+    when a folder is given.
+    """
+
+    folder: Path | None = None
     service_factory: Callable[[Any], Any] = _build_service
+    client_folders: list[Path] | None = None
 
     def __post_init__(self) -> None:
+        if self.folder is None:
+            self.folder = settings_dir()
+            if self.client_folders is None:
+                self.client_folders = client_file_dirs()
         self.folder = Path(self.folder)
+        if self.client_folders is None:
+            self.client_folders = [self.folder]
         self.settings = Settings(self.folder / SETTINGS_NAME)
 
     @property
@@ -372,7 +386,7 @@ class GoogleForms:
         return self.settings.form
 
     def client_file(self) -> Path:
-        return find_client_file(self.folder)
+        return find_client_file(self.client_folders)
 
     def sign_in(self) -> str:
         """Run Google's sign-in in the user's browser (blocks until done). Returns the account email."""

@@ -20,6 +20,8 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest>=7"]
+# For building the packaged app and installer (packaging/). Not needed to run from source.
+build = ["pyinstaller>=6.10", "pywebview>=5"]
 
 [project.scripts]
 rota = "churchrota.cli:main"

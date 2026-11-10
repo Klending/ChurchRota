@@ -22,7 +22,7 @@ import time
 from datetime import date, timedelta
 from pathlib import Path
 
-from nicegui import events, run, ui
+from nicegui import app, events, run, ui
 
 from ..gform import GoogleError, GoogleForms
 from ..issues import DataError, Issue
@@ -1202,19 +1202,28 @@ def free_port(start: int = 8080, tries: int = 20) -> int:
 
 
 def start(session: Session | None = None, port: int | None = None, show: bool = True,
-          google: GoogleForms | None = None) -> None:
-    """Start the local server and open the browser. Blocks until stopped (Ctrl+C)."""
+          google: GoogleForms | None = None, native: bool = False) -> None:
+    """Start the local server and open the browser, or a window of its own if ``native``.
+
+    Blocks until stopped (Ctrl+C, or closing the native window).
+    """
     session = session or Session()
     google = google or GoogleForms()
     port = port or free_port()
-    print(f"Church Rota is running at http://127.0.0.1:{port}  (press Ctrl+C to stop)")
+    if native:
+        # pywebview blocks downloads unless told otherwise; the Save buttons use them.
+        app.native.settings["ALLOW_DOWNLOADS"] = True
+        print(f"Church Rota is running in its own window (server http://127.0.0.1:{port})")
+    else:
+        print(f"Church Rota is running at http://127.0.0.1:{port}  (press Ctrl+C to stop)")
     ui.run(
         lambda: RotaApp(session, google).build(),
         host="127.0.0.1",
         port=port,
         title="Church Rota",
         favicon="📅",
-        show=show,
+        show=show and not native,
         reload=False,
         show_welcome_message=False,
+        **({"native": True, "window_size": (1280, 860)} if native else {}),
     )

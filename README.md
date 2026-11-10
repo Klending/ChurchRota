@@ -8,13 +8,28 @@ A tool for building Sunday rotas for a church. It handles:
 - **Solving**: generates a rota that respects the rules, using Google OR-Tools. If some slots can't be filled, they are left blank for you to decide.
 - **Editing**: adjust the rota by hand, with warnings about any rules an edit breaks, then save it as a CSV.
 
-It runs in your web browser (a local NiceGUI app) or from the command line. See [`docs/plan.md`](docs/plan.md) for the full plan and project stages.
+It runs in your web browser (a local NiceGUI app) or from the command line, and on Windows it can also be installed as an ordinary program with its own window (see [Installing on Windows](#installing-on-windows)). See [`docs/plan.md`](docs/plan.md) for the full plan and project stages.
 
 > **Status:** early development. The command line works: `rota solve` (including starting from a partially filled rota) and `rota check`, with all input files validated. The GUI (`rota gui`) creates, edits and saves the template and teams list, loads the unavailability data, generates the rota and saves it. Editing the rota itself in the GUI is still to come.
 
 ## Data files
 
 The app reads and writes four CSV files: template, teams, unavailability and rota. Their formats are described in [`example/README.md`](example/README.md), and the `example/` folder contains sample data. All the names in it are made up.
+
+## Installing on Windows
+
+If someone at your church has given you the installer (`ChurchRotaSetup-0.1.0.exe` or similar), you don't need anything else from this page:
+
+1. Download or copy the installer to your PC and double-click it.
+2. Windows may show a blue box saying **"Windows protected your PC"**. That's because the installer isn't signed by a company Windows knows, not because anything is wrong. Click **More info**, then **Run anyway**.
+3. Follow the steps. The app installs just for you, so it doesn't ask for an administrator password. Tick **Create a desktop shortcut** if you'd like one.
+4. Start **Church Rota** from the Start menu (or the desktop shortcut). It opens in a window of its own. Close the window to quit.
+
+The app works on your PC: it needs no internet connection, except to sign in to Google and to create or read the unavailability form. Your Google sign-in and the details of your form are kept in `%APPDATA%\ChurchRota` (paste that into the File Explorer address bar to see it). Your rota files are saved wherever you choose.
+
+To uninstall, go to **Settings > Apps > Installed apps**, find **Church Rota**, and choose **Uninstall**. Your settings folder is left in place; delete `%APPDATA%\ChurchRota` too if you want to remove your Google sign-in as well. To upgrade, run a newer installer: it replaces the old version and keeps your settings.
+
+If the window doesn't appear (on an old PC without Microsoft Edge WebView2), the app opens in your web browser instead, and stops a little while after you close its last tab.
 
 ## Requirements
 
@@ -24,6 +39,8 @@ The app reads and writes four CSV files: template, teams, unavailability and rot
 You don't need to install Python yourself. The app needs Python 3.11 to 3.14. If your computer already has one, the launcher uses it. If not, the launcher downloads one just for this app.
 
 ## Installation
+
+This section is for running the app from this repository (the source). To install the Windows program instead, see [Installing on Windows](#installing-on-windows).
 
 There is nothing to install by hand. Download or clone this repository, then run the launcher from the repository folder:
 
@@ -209,7 +226,7 @@ This needs the one-off [Google Form setup](#google-form-setup) below.
 
 Pressing **Create unavailability form** again replaces the remembered form with a new one (after asking). The old form stays in your Google Drive, but the app can't fetch its answers any more.
 
-The sign-in and the form's details are kept in `.rota_settings.json` in the app folder. It holds your Google sign-in, so don't share it; git ignores it. Delete it to start afresh.
+The sign-in and the form's details are kept in `.rota_settings.json` in the app folder (in the installed Windows app: `%APPDATA%\ChurchRota\.rota_settings.json`). It holds your Google sign-in, so don't share it; git ignores it. Delete it to start afresh.
 
 ## Google Form setup
 
@@ -223,9 +240,25 @@ Creating the form uses the Google Forms API. Each church that uses the app regis
    - **Data access** (or **Scopes**): add `https://www.googleapis.com/auth/drive.file` ("See, edit, create and delete only the specific Google Drive files you use with this app"). Don't add other Forms or Drive scopes: they are "sensitive" and would need Google's verification. The app also asks for your email address (`openid` and `.../auth/userinfo.email`) to show who is signed in; those need no setup.
    - **Publishing status:** press **Publish app** to put it **In production**. You don't need to submit it for verification. If you'd rather not publish it, you can leave it in **Testing** and add each person who will run the app under **Test users**; everything works the same, except that Google ends the sign-in after 7 days, so you may need to press **Sign in with Google** again before fetching the answers.
 4. Under **APIs & Services > Credentials** (or **Clients**), create an **OAuth client ID** of type **Desktop app**, then download its JSON file.
-5. Put that file in the app folder (next to `rota` and `rota.bat`). Its name starts `client_secret_`; the app finds it automatically as long as there's only one such file. You can also rename it `google_client.json`. Git ignores both names, so it won't be committed. If you install the app on another computer, copy the file there too, and don't share it outside your church.
+5. Put that file in the app folder (next to `rota` and `rota.bat`). Its name starts `client_secret_`; the app finds it automatically as long as there's only one such file. You can also rename it `google_client.json`. Git ignores both names, so it won't be committed. If you install the app on another computer, copy the file there too, and don't share it outside your church. The Windows installer built by `packaging/windows/build.bat` includes this file, so colleagues who install it need do nothing; to use a different one with the installed app, put it in `%APPDATA%\ChurchRota`, which is searched first.
 
 When you first sign in, Google shows **"Google hasn't verified this app"**. That's expected, because the app is your church's own: press **Advanced**, then **Go to Church Rota (unsafe)** / **Continue**, and allow access. The app can only see the forms it created itself, not the rest of your Google Drive. An app that isn't verified can be used by up to 100 Google accounts, which is plenty for one church.
+
+## Building the installer
+
+The Windows installer is built on a Windows PC (Windows 10 or 11, 64-bit) from a copy of this repository. There's no automatic build online, so your church's Google client file never leaves your PC.
+
+1. Put your church's Google client file in the repository folder (see [Google Form setup](#google-form-setup)). It's bundled into the installer. Without one the build still works, with a warning, but the installed app can't create forms until each user puts a client file in `%APPDATA%\ChurchRota`.
+2. Install [Inno Setup 6](https://jrsoftware.org/isdl.php) (free), for example with `winget install JRSoftware.InnoSetup`. It's only needed for the last step.
+3. Double-click `packaging\windows\build.bat` (or run it from a command prompt).
+
+The script makes a throwaway build environment in `build\venv` with Python 3.13 (via uv, as the launchers do), installs the app with its `build` extra (PyInstaller and pywebview), builds the program folder `dist\ChurchRota` with PyInstaller (`packaging/ChurchRota.spec`), runs the built program with `--self-test` (it imports everything and solves the example data without opening a window), and compiles `dist\ChurchRotaSetup-<version>.exe` with `packaging/windows/ChurchRota.iss`. If Inno Setup isn't found, it stops after the self-test and says how to install it; `dist\ChurchRota\ChurchRota.exe` already runs on its own. The version comes from `pyproject.toml`: raise it there for each new installer. `build\` and `dist\` are git-ignored.
+
+**The installer contains your church's Google client file, so share it only within your church**, and don't upload it anywhere public.
+
+From WSL, `packaging/windows/build-from-wsl.sh` copies the repository to `%LOCALAPPDATA%\Temp\churchrota-build` (Windows can't build from the WSL filesystem), runs `build.bat` there and copies `dist/` back.
+
+The installer isn't signed, hence the SmartScreen warning above. A Mac version is planned: see [`packaging/README.md`](packaging/README.md).
 
 ## Running the tests
 
