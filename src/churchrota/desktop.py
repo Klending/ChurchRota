@@ -1,9 +1,10 @@
 """The packaged app's entry point: the GUI in a window of its own.
 
-This is a front end, like ``cli.py``: the Windows installer's program
-(``ChurchRota.exe``, built by ``packaging/ChurchRota.spec``) runs ``main()``.
-It opens the GUI in a native window (pywebview, which uses WebView2 on
-Windows), or in the browser if that isn't possible. Closing the window
+This is a front end, like ``cli.py``: the packaged program built by
+``packaging/ChurchRota.spec`` (``ChurchRota.exe`` on Windows, ``Church Rota.app``
+on a Mac) runs ``main()``. It opens the GUI in a native window (pywebview, which
+uses WebView2 on Windows and the system's WebKit on a Mac), or in the browser
+if that isn't possible. Closing the window
 stops the app. In the browser, the app stops shortly after its last tab
 is closed, as a packaged app has no console to press Ctrl+C in.
 
@@ -38,14 +39,31 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def has_console() -> bool:
+    """Whether output can be seen: not in a windowed packaged app.
+
+    On Windows such an app has no ``sys.stdout``/``sys.stderr`` at all. A Mac app
+    opened from the Finder has them, but they lead nowhere (not to a terminal).
+    """
+    if sys.stdout is None or sys.stderr is None:
+        return False
+    if sys.platform == "darwin" and is_frozen():
+        try:
+            return sys.stdout.isatty()
+        except (AttributeError, ValueError):
+            return False
+    return True
+
+
 def redirect_output(log: Path | None = None) -> Path | None:
     """Send output to ``log``, or to a log file when there is no console (a windowed packaged app).
 
     Without this, anything writing to ``sys.stdout``/``sys.stderr`` (uvicorn's logging,
-    for one) fails, because they are ``None``. Returns the log file, if one was opened.
+    for one) fails on Windows, because they are ``None``, and on a Mac it would be lost.
+    Returns the log file, if one was opened.
     """
     if log is None:
-        if sys.stdout is not None and sys.stderr is not None:
+        if has_console():
             return None
         log = user_data_dir() / LOG_NAME
     try:

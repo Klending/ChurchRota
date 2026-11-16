@@ -8,7 +8,7 @@ A tool for building Sunday rotas for a church. It handles:
 - **Solving**: generates a rota that respects the rules, using Google OR-Tools. If some slots can't be filled, they are left blank for you to decide.
 - **Editing**: adjust the rota by hand, with warnings about any rules an edit breaks, then save it as a CSV.
 
-It runs in your web browser (a local NiceGUI app) or from the command line, and on Windows it can also be installed as an ordinary program with its own window (see [Installing on Windows](#installing-on-windows)). See [`docs/plan.md`](docs/plan.md) for the full plan and project stages.
+It runs in your web browser (a local NiceGUI app) or from the command line, and on Windows and Mac it can also be installed as an ordinary program with its own window (see [Installing on Windows](#installing-on-windows) and [Installing on Mac](#installing-on-mac)). See [`docs/plan.md`](docs/plan.md) for the full plan and project stages.
 
 > **Status:** early development. The command line works: `rota solve` (including starting from a partially filled rota) and `rota check`, with all input files validated. The GUI (`rota gui`) creates, edits and saves the template and teams list, loads the unavailability data, generates the rota and saves it. Editing the rota itself in the GUI is still to come.
 
@@ -31,6 +31,28 @@ To uninstall, go to **Settings > Apps > Installed apps**, find **Church Rota**, 
 
 If the window doesn't appear (on an old PC without Microsoft Edge WebView2), the app opens in your web browser instead, and stops a little while after you close its last tab.
 
+## Installing on Mac
+
+If someone at your church has given you the Mac disk image (`ChurchRota-0.1.0-arm64.dmg` or similar), you don't need anything else from this page. The end of the name says which Macs it's for: `arm64` for Macs with Apple silicon (M1, M2 and later; **Apple menu > About This Mac** shows "Chip: Apple M..."), `x86_64` for older Macs with an Intel processor. It needs macOS 11 (Big Sur) or later.
+
+1. Double-click the `.dmg` file. A window opens showing **Church Rota** and an **Applications** folder.
+2. Drag **Church Rota** onto **Applications**. Then you can close that window and eject the disk image (the eject button next to "Church Rota" in the Finder sidebar).
+3. Open **Church Rota** from your Applications folder (or Launchpad). The first time, macOS says it **can't verify** that "Church Rota" is free of malware (on older macOS: "can't be opened because it is from an unidentified developer"). That's because the app isn't registered with Apple, which costs money, not because anything is wrong. Click **Done** (or **OK**).
+4. Open **System Settings > Privacy & Security**, scroll down to **Security**, and click **Open Anyway** next to the message about "Church Rota". Confirm with **Open Anyway** and your password or Touch ID. (On macOS 14 or older you can instead Control-click the app in Applications, choose **Open**, then **Open**.)
+5. Church Rota opens in a window of its own. You only need step 4 once; after that it opens normally. Quit it with **Church Rota > Quit** (Cmd+Q) or by closing the window.
+
+The first time you sign in to Google, it also shows **"Google hasn't verified this app"**: see [Google Form setup](#google-form-setup) for why, and press **Advanced**, then **Go to Church Rota (unsafe)** / **Continue**.
+
+The app works on your Mac: it needs no internet connection, except to sign in to Google and to create or read the unavailability form. The Save buttons ask where to save each file. Your Google sign-in, the details of your form and a log file (`churchrota.log`) are kept in `~/Library/Application Support/ChurchRota` (in the Finder, **Go > Go to Folder...** and paste that).
+
+To uninstall, drag **Church Rota** from Applications to the Bin. Delete `~/Library/Application Support/ChurchRota` too if you want to remove your Google sign-in as well. To upgrade, drag a newer version onto Applications and choose **Replace**.
+
+If macOS says the app **"is damaged and can't be opened"**, it isn't really damaged: macOS is being extra cautious about a download. As a last resort, open **Terminal** (in Applications > Utilities), paste this line and press Return, then open the app again:
+
+```
+xattr -dr com.apple.quarantine "/Applications/Church Rota.app"
+```
+
 ## Requirements
 
 - Linux, macOS or Windows.
@@ -40,7 +62,7 @@ You don't need to install Python yourself. The app needs Python 3.11 to 3.14. If
 
 ## Installation
 
-This section is for running the app from this repository (the source). To install the Windows program instead, see [Installing on Windows](#installing-on-windows).
+This section is for running the app from this repository (the source). To install the program instead, see [Installing on Windows](#installing-on-windows) or [Installing on Mac](#installing-on-mac).
 
 There is nothing to install by hand. Download or clone this repository, then run the launcher from the repository folder:
 
@@ -240,7 +262,7 @@ Creating the form uses the Google Forms API. Each church that uses the app regis
    - **Data access** (or **Scopes**): add `https://www.googleapis.com/auth/drive.file` ("See, edit, create and delete only the specific Google Drive files you use with this app"). Don't add other Forms or Drive scopes: they are "sensitive" and would need Google's verification. The app also asks for your email address (`openid` and `.../auth/userinfo.email`) to show who is signed in; those need no setup.
    - **Publishing status:** press **Publish app** to put it **In production**. You don't need to submit it for verification. If you'd rather not publish it, you can leave it in **Testing** and add each person who will run the app under **Test users**; everything works the same, except that Google ends the sign-in after 7 days, so you may need to press **Sign in with Google** again before fetching the answers.
 4. Under **APIs & Services > Credentials** (or **Clients**), create an **OAuth client ID** of type **Desktop app**, then download its JSON file.
-5. Put that file in the app folder (next to `rota` and `rota.bat`). Its name starts `client_secret_`; the app finds it automatically as long as there's only one such file. You can also rename it `google_client.json`. Git ignores both names, so it won't be committed. If you install the app on another computer, copy the file there too, and don't share it outside your church. The Windows installer built by `packaging/windows/build.bat` includes this file, so colleagues who install it need do nothing; to use a different one with the installed app, put it in `%APPDATA%\ChurchRota`, which is searched first.
+5. Put that file in the app folder (next to `rota` and `rota.bat`). Its name starts `client_secret_`; the app finds it automatically as long as there's only one such file. You can also rename it `google_client.json`. Git ignores both names, so it won't be committed. If you install the app on another computer, copy the file there too, and don't share it outside your church. The Windows installer built by `packaging/windows/build.bat` includes this file, so colleagues who install it need do nothing. The Mac app built by `packaging/mac/build.sh` includes it too. To use a different one with the installed app, put it in `%APPDATA%\ChurchRota` (Windows) or `~/Library/Application Support/ChurchRota` (Mac), which is searched first.
 
 When you first sign in, Google shows **"Google hasn't verified this app"**. That's expected, because the app is your church's own: press **Advanced**, then **Go to Church Rota (unsafe)** / **Continue**, and allow access. The app can only see the forms it created itself, not the rest of your Google Drive. An app that isn't verified can be used by up to 100 Google accounts, which is plenty for one church.
 
@@ -258,7 +280,22 @@ The script makes a throwaway build environment in `build\venv` with Python 3.13 
 
 From WSL, `packaging/windows/build-from-wsl.sh` copies the repository to `%LOCALAPPDATA%\Temp\churchrota-build` (Windows can't build from the WSL filesystem), runs `build.bat` there and copies `dist/` back.
 
-The installer isn't signed, hence the SmartScreen warning above. A Mac version is planned: see [`packaging/README.md`](packaging/README.md).
+The installer isn't signed, hence the SmartScreen warning above.
+
+## Building the Mac installer
+
+The Mac app is built on a Mac (macOS 11 or later) from a copy of this repository. It needs nothing installed first: no Homebrew, Xcode or Command Line Tools, just an internet connection.
+
+1. Put your church's Google client file in the repository folder, as for Windows (see [Google Form setup](#google-form-setup)). It's bundled into the app.
+2. Make a zip of the source, on Linux, WSL or a Mac: `bash packaging/mac/make-source-zip.sh`. It writes `dist/ChurchRota-source.zip`, leaving out `.git`, `.venv`, `.uv`, build outputs, caches, your own CSV files and your Google sign-in, but including the client file (it warns if there's none).
+3. Copy the zip to the Mac (USB stick, Google Drive, ...) and double-click it to unzip. It unzips to a `ChurchRota` folder.
+4. Open **Terminal** and run `bash ` followed by the path of the build script; typing `bash ` and then dragging `ChurchRota/packaging/mac/build.sh` from the Finder into the Terminal window fills in the path. Press Return.
+
+The script (`packaging/mac/build.sh`) downloads [uv](https://docs.astral.sh/uv/) into `.uv` (unless it's installed), uses it to make a throwaway build environment in `build/venv` with Python 3.13 (downloaded into `.uv/python`), installs the app with its `build` extra (PyInstaller, pywebview and its pyobjc parts, about 300 MB of downloads in all), builds `dist/Church Rota.app` with PyInstaller (`packaging/ChurchRota.spec`), signs it "ad hoc" (no Apple developer account needed), runs its `--self-test`, and wraps it in `dist/ChurchRota-<version>-<arch>.dmg`. The first run takes about 5 to 10 minutes; later runs are quicker. It prints where the `.dmg` is at the end.
+
+The app runs only on the kind of Mac it was built on: build on an Apple silicon Mac for Apple silicon Macs (`arm64` in the name), on an Intel Mac for Intel Macs (`x86_64`). Apple silicon Macs can also run the Intel version through Rosetta, but not the other way round. It isn't notarised by Apple (that needs a paid developer account), hence the **Open Anyway** step above.
+
+**The `.dmg` (and the source zip) contain your church's Google client file, so share them only within your church**, and don't upload them anywhere public.
 
 ## Running the tests
 

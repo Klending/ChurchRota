@@ -318,6 +318,7 @@ def test_click_a_date_to_mark_a_special_week():
         assert off and all(table.rows[i][f"d{j}"] == "-" for i in off)
         await user.should_see(marker="save-unavailability")
         user.find(marker="save-unavailability").click()
+        await user.download.next()  # the Save buttons' handlers are async (see app.save_file)
         assert "unavailability" not in session.edited
 
     run_page(session, script)

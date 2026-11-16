@@ -2,8 +2,8 @@
 #
 # Run it with the build extra installed (pip install ".[build]"), from any folder:
 #     python -m PyInstaller --noconfirm packaging/ChurchRota.spec
-# packaging/windows/build.bat does this for Windows. The same spec should do for a
-# Mac .app later (see packaging/README.md).
+# packaging/windows/build.bat does this for Windows, packaging/mac/build.sh for a Mac,
+# where a BUNDLE step at the end also makes "Church Rota.app".
 #
 # Bundled besides the code: NiceGUI's static files, OR-Tools' native library,
 # pywebview, Google's API descriptions, the example data, and the church's Google
@@ -79,3 +79,25 @@ coll = COLLECT(  # noqa: F821
     upx=False,
     name="ChurchRota",
 )
+
+if sys.platform == "darwin":
+    import tomllib
+
+    version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    app = BUNDLE(  # noqa: F821
+        coll,
+        name="Church Rota.app",
+        icon=str(icon) if icon.is_file() else None,  # None: PyInstaller's default icon
+        bundle_identifier="org.churchrota.app",
+        version=version,
+        info_plist={
+            "CFBundleName": "Church Rota",
+            "CFBundleDisplayName": "Church Rota",
+            "CFBundleShortVersionString": version,
+            "CFBundleVersion": version,
+            "NSHighResolutionCapable": True,
+            # OR-Tools' Apple silicon wheels need macOS 11; its Intel ones say 10.15. 11 for both.
+            "LSMinimumSystemVersion": "11.0",
+            "NSHumanReadableCopyright": "MIT licence",
+        },
+    )

@@ -18,6 +18,7 @@ single ``Session`` for the server, and it listens on localhost only.
 from __future__ import annotations
 
 import socket
+import sys
 import time
 from datetime import date, timedelta
 from pathlib import Path
@@ -63,6 +64,39 @@ FILE_LABELS = {
     UNAVAILABILITY: "unavailability data",
     ROTA: "rota",
 }
+
+
+# In the native window on a Mac, the Save buttons ask where to save with the system's
+# save dialog and write the file themselves: WKWebView's handling of the browser-style
+# downloads NiceGUI makes (blob links opening a new window) isn't dependable. Set by start().
+SAVE_WITH_DIALOG = False
+FILE_DIALOG_SAVE = 30  # pywebview's FileDialog.SAVE (SAVE_DIALOG in older versions)
+
+
+def save_dialog_wanted(native: bool, platform: str | None = None) -> bool:
+    """Whether the Save buttons should use a native save dialog instead of a download."""
+    return native and (platform or sys.platform) == "darwin"
+
+
+async def save_file(content: bytes, filename: str) -> Path | bool:
+    """Save ``content`` as ``filename``: a browser download, or a native save dialog.
+
+    Returns True for a download (the browser or window takes it from there), the
+    path chosen in the save dialog, or False if the dialog was cancelled. Raises
+    ``OSError`` if the chosen file can't be written.
+    """
+    window = app.native.main_window if SAVE_WITH_DIALOG else None
+    if window is None:
+        ui.download.content(content, filename, "text/csv")
+        return True
+    chosen = await window.create_file_dialog(FILE_DIALOG_SAVE, save_filename=filename)
+    if isinstance(chosen, (list, tuple)):
+        chosen = chosen[0] if chosen else None
+    if not chosen:
+        return False
+    path = Path(chosen)
+    path.write_bytes(content)
+    return path
 
 
 def marker(kind: str, name: str) -> str:
@@ -290,8 +324,9 @@ class RotaApp:
                                  new, "Start new")
             ui.button(new_label, icon="add", on_click=ask_new).props("outline").mark(f"new-{kind}")
 
-            def save() -> None:
-                ui.download.content(s.csv_for(kind), s.file_name(kind), "text/csv")
+            async def save() -> None:
+                if not await self.save_csv(s.csv_for(kind), s.file_name(kind)):
+                    return
                 s.mark_saved(kind)
                 (self.config_status if kind == TEMPLATE else self.teams_status).refresh()
             button = ui.button("Save as CSV", icon="download", on_click=save).mark(f"save-{kind}")
@@ -637,8 +672,9 @@ class RotaApp:
             self.google_panel()
             self.loaded_line(UNAVAILABILITY)
             if UNAVAILABILITY in s.edited:
-                def save_unavailability() -> None:
-                    ui.download.content(s.csv_for(UNAVAILABILITY), s.file_name(UNAVAILABILITY), "text/csv")
+                async def save_unavailability() -> None:
+                    if not await self.save_csv(s.csv_for(UNAVAILABILITY), s.file_name(UNAVAILABILITY)):
+                        return
                     s.mark_saved(UNAVAILABILITY)
                     self.rota_inputs.refresh()
                 ui.button("Save unavailability CSV", icon="download", on_click=save_unavailability
@@ -972,8 +1008,22 @@ class RotaApp:
             self.busy = False
         self.rota_view.refresh()
 
-    def on_save(self) -> None:
-        ui.download.content(self.s.rota_csv(), "rota.csv", "text/csv")
+    async def on_save(self) -> None:
+        await self.save_csv(self.s.rota_csv(), "rota.csv")
+
+    async def save_csv(self, content: bytes, filename: str) -> bool:
+        """Save a CSV file (see ``save_file``), saying so if it went to a chosen file. False if not saved."""
+        try:
+            with self.root:  # the button may have been redrawn away by the time this runs
+                saved = await save_file(content, filename)
+        except OSError as e:
+            with self.root:
+                ui.notify(f"Couldn't save the file: {e}", type="negative")
+            return False
+        if isinstance(saved, Path):
+            with self.root:
+                ui.notify(f"Saved {saved}", type="positive")
+        return bool(saved)
 
     @ui.refreshable_method
     def rota_view(self) -> None:
@@ -1210,8 +1260,11 @@ def start(session: Session | None = None, port: int | None = None, show: bool = 
     session = session or Session()
     google = google or GoogleForms()
     port = port or free_port()
+    global SAVE_WITH_DIALOG
+    SAVE_WITH_DIALOG = save_dialog_wanted(native)
     if native:
-        # pywebview blocks downloads unless told otherwise; the Save buttons use them.
+        # pywebview blocks downloads unless told otherwise; the Save buttons use them
+        # (except on a Mac, where they use a save dialog: see save_file).
         app.native.settings["ALLOW_DOWNLOADS"] = True
         print(f"Church Rota is running in its own window (server http://127.0.0.1:{port})")
     else:
