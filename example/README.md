@@ -22,7 +22,7 @@ The plan says the template is a single file, so each row has a `record_type` and
 | `record_type` | all | `ROLE`, `WEEK_TYPE`, `CONSTRAINT` or `COMBINE` |
 | `team` | all | Team name |
 | `role` | all | Role name within the team |
-| `min_people` | ROLE | People needed. Empty means 1 |
+| `min_people` | ROLE | People needed. Empty means 1. `0` with `max_people` `0` (or empty) means the role is filled by hand (see below) |
 | `max_people` | ROLE | Upper bound of a range. Empty means the same as `min_people` |
 | `week_type` | WEEK_TYPE | Name of a special week type, e.g. All Age |
 | `rule` | CONSTRAINT | `TEAM_FREQUENCY`, `ROLE_FREQUENCY`, `TOTAL_FREQUENCY`, `CONSECUTIVE` or `PAIRING` |
@@ -33,7 +33,7 @@ The plan says the template is a single file, so each row has a `record_type` and
 | `with_role` | COMBINE | The second role of the pair. The column may be left out of files without COMBINE rows |
 
 Row types:
-- **ROLE**: one row per role. The team list is whatever teams appear in ROLE rows. Examples: `Explorers / Lead` (min 1), `Welcomers / Helpers` (min 4, max 5).
+- **ROLE**: one row per role. The team list is whatever teams appear in ROLE rows. Examples: `Explorers / Lead` (min 1), `Welcomers / Helpers` (min 4, max 5). A role needing 0 people (`min_people` and `max_people` both 0) is **filled by hand**: it has one row in the rota, the solver never fills it, and an empty cell there isn't a gap. A name typed into it is still checked against the rules and counts towards that person's limits.
 - **WEEK_TYPE**: one row for each team or role that is switched off in a special week type. With `role` empty, the whole team is off. A week type that switches nothing off still needs one row, with `team` empty, so that it exists.
 - **CONSTRAINT**:
   - **Frequency is an average over the whole rota.** If the rota has `W` dates on which the team or role is needed, each person is limited to at most `ceil(W / per_weeks)` assignments in that scope. As a `HARD` constraint that limit can't be exceeded. As a `SOFT` one, each assignment over the limit costs `weight`.

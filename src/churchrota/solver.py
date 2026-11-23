@@ -102,6 +102,8 @@ def solve(
         for d in problem.dates:
             pinned = m.fixed.get((person, d), [])
             for r in problem.roles:
+                if r.manual:
+                    continue  # filled by hand only
                 if pinned and not all(problem.can_combine(r.key, f) for f in pinned):
                     continue
                 if all(c.allows(problem, person, r.key, d) for c in constraints):

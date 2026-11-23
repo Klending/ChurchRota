@@ -2,6 +2,10 @@
 
 Changes that matter to people using Church Rota. The version is the one in the installer's name (`ChurchRotaSetup-<version>.exe`, `ChurchRota-<version>-<arch>.dmg`).
 
+## Unreleased
+
+- **Roles filled by hand.** Set a role's number of people to 0 and it stays in the rota with one row, but Generate leaves it empty and it isn't counted as a gap. Fill it yourself on the Rota tab; the name is still checked against the rules.
+
 ## 0.2.0 (November 2026)
 
 - **Band roles.** The example template's Music team now has band roles: Band Lead, Male Vocalist, Female Vocalist, Rhythm Guitarist, Bass Guitarist and Drummer must be filled. Pianist and Solo / 2nd Guitar are filled if possible.

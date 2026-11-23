@@ -596,7 +596,11 @@ def fill_counts(problem: Problem, rota: Rota) -> FillCounts:
     active = [(r, d) for r in problem.roles for d in problem.dates if problem.active(r.key, d)]
     required = sum(r.min_people for r, _ in active)
     optional = sum(r.max_people - r.min_people for r, _ in active)
-    filled = sum(1 for (i, d) in rota.cells if rota.filled(i, d) and problem.active(rota.rows[i].role_key, d))
+    counted = {r.key for r in problem.roles if not r.manual}  # names in roles filled by hand aren't slots
+    filled = sum(
+        1 for (i, d) in rota.cells
+        if rota.filled(i, d) and rota.rows[i].role_key in counted and problem.active(rota.rows[i].role_key, d)
+    )
     missing = sum(u.missing for u in unfilled_required(problem, rota))
     return FillCounts(required - missing, required, max(0, filled - (required - missing)), optional)
 

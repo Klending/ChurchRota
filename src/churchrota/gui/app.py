@@ -428,6 +428,9 @@ class RotaApp:
 
             if r.min_people == r.max_people and (r.min_people != 1 or i in self.count_open):
                 number(r.min_people, lambda v: count(v, v), f"count:{i}")
+                if r.manual:
+                    ui.label("by hand").classes("text-caption text-grey-7").tooltip(
+                        "The solver leaves this role empty; fill it yourself on the Rota tab")
                 ui.button(icon="add", on_click=lambda: count(lo(), lo() + 1)).props(
                     "flat dense round size=sm").tooltip("Make it a range").mark(f"range:{i}")
             elif r.min_people != r.max_people:

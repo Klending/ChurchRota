@@ -134,7 +134,7 @@ def test_set_role_count():
     t2 = ed.set_role_count(t, 0, 2.0, 4)
     assert (t2.roles[0].min_people, t2.roles[0].max_people) == (2, 4)
     assert ed.set_role_count(t, 0, 0, 1).roles[0].min_people == 0
-    for lo, hi in ((3, 2), (-1, 1), (0, 0), (1.5, 2), (None, 1)):
+    for lo, hi in ((3, 2), (-1, 1), (0, -1), (1.5, 2), (None, 1)):
         with pytest.raises(EditError):
             ed.set_role_count(t, 0, lo, hi)
 

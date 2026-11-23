@@ -149,8 +149,6 @@ def _role_row(path: Path, line: int, row: dict[str, str]) -> RoleDef:
         raise DataError(
             error(f"max_people ({max_people}) is less than min_people ({min_people})", path, line)
         )
-    if max_people < 1:
-        raise DataError(error("max_people must be at least 1", path, line))
     return RoleDef(row["team"], row["role"], min_people, max_people, line=line)
 
 

@@ -104,7 +104,6 @@ def test_all_errors_are_reported_together(files):
         (constraint("TEAM_FREQUENCY", team="Music", per_weeks=2, enabled="yes"), "enabled must be TRUE or FALSE"),
         (role("Welcome", "Welcomer", 4, 3), "max_people (3) is less than min_people (4)"),
         (role("Welcome", "Welcomer", -1, 1), "min_people can't be negative"),
-        (role("Welcome", "Welcomer", 0, 0), "max_people must be at least 1"),
         (role("Welcome", ""), "role must not be empty"),
         (role("Music", "Lead"), "role Music / Lead is given more than once (first given on row 2)"),
         (week_type(""), "week_type must not be empty"),

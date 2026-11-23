@@ -171,7 +171,7 @@ class Problem:
         return self.display.get(person, person)
 
     def empty_rota(self) -> Rota:
-        rows = [SlotRow(r.team, r.role, s) for r in self.roles for s in range(1, r.max_people + 1)]
+        rows = [SlotRow(r.team, r.role, s) for r in self.roles for s in range(1, r.slots + 1)]
         rota = Rota(dates=list(self.dates), rows=rows)
         for i, row in enumerate(rows):
             for d in self.dates:
@@ -190,7 +190,7 @@ class Problem:
 
         Raises ``DataError`` listing every row and column that doesn't fit:
         a date that isn't a rota date, a row whose team or role isn't in the
-        template, a slot outside 1..max_people, or a (role, slot) row given
+        template, a slot outside 1..slots, or a (role, slot) row given
         twice. Names there would have nowhere to go.
 
         Date columns and rows missing from the file count as empty. With
@@ -232,7 +232,7 @@ class Problem:
             key = (row.role_key, row.slot)
             if key not in index:
                 problems.append(
-                    error(f"{role.label} has slots 1 to {role.max_people}, got slot {row.slot}", src, line)
+                    error(f"{role.label} has slots 1 to {role.slots}, got slot {row.slot}", src, line)
                 )
                 continue
             if key in placed:

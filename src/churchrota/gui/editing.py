@@ -208,7 +208,7 @@ def remove_role(t: Template, teams: TeamsList | None, index: int) -> tuple[Templ
 def set_role_count(t: Template, index: int, min_people: object, max_people: object) -> Template:
     """Set how many people a role needs: ``min_people`` required, up to ``max_people``."""
     lo = _whole_number(min_people, "The number of people", 0)
-    hi = _whole_number(max_people, "The most people", 1)
+    hi = _whole_number(max_people, "The most people", 0)  # 0: filled by hand only
     if hi < lo:
         raise EditError(f"The most people ({hi}) can't be less than the number needed ({lo}).")
     t = copy_template(t)

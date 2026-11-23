@@ -54,6 +54,16 @@ class RoleDef:
     def label(self) -> str:
         return f"{self.team} / {self.role}"
 
+    @property
+    def manual(self) -> bool:
+        """A role needing 0 people: it has one rota row, filled only by hand, never by the solver."""
+        return self.max_people == 0
+
+    @property
+    def slots(self) -> int:
+        """Rows the role has in the rota."""
+        return max(1, self.max_people)
+
 
 @dataclass(frozen=True)
 class WeekTypeOff:
