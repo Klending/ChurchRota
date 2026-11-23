@@ -2,9 +2,10 @@
 
 Changes that matter to people using Church Rota. The version is the one in the installer's name (`ChurchRotaSetup-<version>.exe`, `ChurchRota-<version>-<arch>.dmg`).
 
-## Unreleased
+## 0.3.0 (November 2026)
 
 - **Save overwrites your file.** In the installed app, files are loaded with **Open …** (the usual Windows or Mac dialog). **Save** writes back to the file you opened, and **Save as…** asks where, starting in the same folder. Previously every save made a new copy in Downloads.
+- **Tidier buttons.** In the web browser version, the Upload boxes are now ordinary buttons like the rest, and a role's number range reads clearly as `1 - 2`.
 - **Roles filled by hand.** Set a role's number of people to 0 and it stays in the rota with one row, but Generate leaves it empty and it isn't counted as a gap. Fill it yourself on the Rota tab; the name is still checked against the rules.
 
 ## 0.2.0 (November 2026)

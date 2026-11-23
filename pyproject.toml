@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "churchrota"
-version = "0.2.0"
+version = "0.3.0"
 description = "Builds church service rotas from a template, a teams list and unavailability data."
 readme = "README.md"
 license = "MIT"
