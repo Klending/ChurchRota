@@ -142,6 +142,9 @@ class Session:
     input_warnings: list[Issue] = field(default_factory=list)
     problem: Problem | None = None
     edited: set[str] = field(default_factory=set)  # TEMPLATE / TEAMS / UNAVAILABILITY with unsaved changes
+    # Where each file (TEMPLATE / TEAMS / UNAVAILABILITY / ROTA) lives on disk, when known: it was
+    # loaded from a path (command line or an Open dialog) or saved to one. Save overwrites it.
+    paths: dict[str, Path] = field(default_factory=dict)
 
     base: Rota | None = None
     rota: Rota | None = None
@@ -169,8 +172,24 @@ class Session:
             raise
         self.file_errors.pop(kind, None)
         self.edited.discard(kind)
+        self._remember(kind, path)
         setattr(self, kind, loaded)
         self._rebuild()
+
+    def _remember(self, kind: str, path: str | Path | None) -> None:
+        if path is None:
+            self.paths.pop(kind, None)  # uploaded (the browser doesn't say from where) or made in the app
+        else:
+            self.paths[kind] = Path(path).resolve()
+
+    def saved_to(self, kind: str, path: Path | None) -> None:
+        """The file was saved (to ``path``, if known, which later Saves then overwrite)."""
+        if path is not None:
+            self.paths[kind] = Path(path).resolve()
+        self.mark_saved(kind)
+
+    def csv_to_save(self, kind: str) -> bytes:
+        return self.rota_csv() if kind == ROTA else self.csv_for(kind)
 
     def use_unavailability(self, data: Unavailability, name: str = "unavailability.csv") -> None:
         """Load unavailability data made in the app (from the Google Form), marked as not saved.
@@ -194,10 +213,12 @@ class Session:
     def new_template(self) -> None:
         """Start a new, empty template (replacing the one loaded, if any)."""
         self.update(template=editing.new_template())
+        self.paths.pop(TEMPLATE, None)
 
     def new_teams(self) -> None:
         """Start a new, empty teams list (replacing the one loaded, if any)."""
         self.update(teams=editing.new_teams())
+        self.paths.pop(TEAMS, None)
 
     def update(self, template: Template | None = None, teams: TeamsList | None = None) -> None:
         """Replace the template and/or teams list with edited ones, then rebuild the problem.
@@ -276,7 +297,9 @@ class Session:
         return kept
 
     def file_name(self, kind: str) -> str:
-        """The name to save a file as: the name it was loaded as, or the default."""
+        """The name to save a file as: where it was last opened or saved, the name it was loaded as, or the default."""
+        if kind in self.paths:
+            return self.paths[kind].name
         obj = getattr(self, kind, None)
         return Path(getattr(obj, "source", None) or f"{kind}.csv").name
 
@@ -325,6 +348,7 @@ class Session:
             self.file_errors[ROTA] = e.issues
             raise
         self.file_errors.pop(ROTA, None)
+        self._remember(ROTA, path)
         self.rota_warnings = warnings
         self.base, self.rota = aligned, _copy(aligned)
         self.solved, self.phases, self.message = False, [], ""

@@ -66,37 +66,61 @@ FILE_LABELS = {
 }
 
 
-# In the native window on a Mac, the Save buttons ask where to save with the system's
-# save dialog and write the file themselves: WKWebView's handling of the browser-style
-# downloads NiceGUI makes (blob links opening a new window) isn't dependable. Set by start().
+# In the app's own window (the installed app), files are opened and saved with the
+# system's Open and Save dialogs, so the app knows where each file lives: Save then
+# overwrites it, and Save as starts in its folder. In a browser the page can't get a
+# file's location, so files are uploaded and Save as downloads (Save still overwrites
+# files given on the command line). Set by start().
 SAVE_WITH_DIALOG = False
+FILE_DIALOG_OPEN = 10  # pywebview's FileDialog.OPEN (OPEN_DIALOG in older versions)
 FILE_DIALOG_SAVE = 30  # pywebview's FileDialog.SAVE (SAVE_DIALOG in older versions)
+CSV_FILE_TYPES = ("CSV files (*.csv)", "All files (*.*)")
 
 
 def save_dialog_wanted(native: bool, platform: str | None = None) -> bool:
-    """Whether the Save buttons should use a native save dialog instead of a download."""
-    return native and (platform or sys.platform) == "darwin"
+    """Whether to use the system's file dialogs (in the app's own window) instead of upload and download."""
+    return native
 
 
-async def save_file(content: bytes, filename: str) -> Path | bool:
+def _first(chosen) -> str | None:
+    if isinstance(chosen, (list, tuple)):
+        chosen = chosen[0] if chosen else None
+    return chosen or None
+
+
+async def save_file(content: bytes, filename: str, directory: Path | None = None) -> Path | bool:
     """Save ``content`` as ``filename``: a browser download, or a native save dialog.
 
     Returns True for a download (the browser or window takes it from there), the
     path chosen in the save dialog, or False if the dialog was cancelled. Raises
-    ``OSError`` if the chosen file can't be written.
+    ``OSError`` if the chosen file can't be written. ``directory`` is where the
+    dialog starts.
     """
     window = app.native.main_window if SAVE_WITH_DIALOG else None
     if window is None:
         ui.download.content(content, filename, "text/csv")
         return True
-    chosen = await window.create_file_dialog(FILE_DIALOG_SAVE, save_filename=filename)
-    if isinstance(chosen, (list, tuple)):
-        chosen = chosen[0] if chosen else None
+    options: dict = {"save_filename": filename}
+    if directory is not None:
+        options["directory"] = str(directory)
+    chosen = _first(await window.create_file_dialog(FILE_DIALOG_SAVE, **options))
     if not chosen:
         return False
     path = Path(chosen)
     path.write_bytes(content)
     return path
+
+
+async def open_file(directory: Path | None = None) -> Path | None:
+    """Ask for a CSV file with the native Open dialog. None if cancelled (or not in the app's window)."""
+    window = app.native.main_window if SAVE_WITH_DIALOG else None
+    if window is None:
+        return None
+    options: dict = {"file_types": CSV_FILE_TYPES}
+    if directory is not None:
+        options["directory"] = str(directory)
+    chosen = _first(await window.create_file_dialog(FILE_DIALOG_OPEN, **options))
+    return Path(chosen) if chosen else None
 
 
 def marker(kind: str, name: str) -> str:
@@ -165,30 +189,49 @@ class RotaApp:
 
     # ----- shared pieces -----
 
-    def uploader(self, kind: str) -> None:
-        async def handle(e: events.UploadEventArguments) -> None:
-            data = await e.file.read()
+    def _load(self, kind: str, name: str, **source) -> None:
+        """Load a file (``data`` + ``name`` uploaded, or ``path``), saying how it went."""
+        with self.root:
             try:
                 if kind == ROTA:
-                    self.s.load_rota(data, e.file.name)
+                    self.s.load_rota(name=name, **source)
                 else:
-                    self.s.load(kind, data, e.file.name)
+                    self.s.load(kind, name=name, **source)
             except DataError as err:
                 n = len(err.issues)
-                ui.notify(f"{e.file.name} wasn't loaded: {n} problem{'s' if n != 1 else ''} (listed on the page)",
+                ui.notify(f"{name} wasn't loaded: {n} problem{'s' if n != 1 else ''} (listed on the page)",
                           type="negative")
             else:
-                ui.notify(f"Loaded {e.file.name}", type="positive")
+                ui.notify(f"Loaded {name}", type="positive")
                 if self.s.message:
                     ui.notify(self.s.message, type="warning")
-            e.sender.reset()
-            with self.root:
-                self.refresh_all()
+            self.refresh_all()
 
-        label = f"Upload {FILE_LABELS[kind]} (.csv)"
-        ui.upload(label=label, auto_upload=True, on_upload=handle).props(
-            'accept=".csv,text/csv" flat bordered'
-        ).classes("w-80").mark(f"upload-{kind}")
+    def start_folder(self, kind: str) -> Path | None:
+        """Where an Open or Save as dialog starts: this file's folder, else that of any file opened."""
+        path = self.s.paths.get(kind) or next(iter(self.s.paths.values()), None)
+        return path.parent if path else None
+
+    def uploader(self, kind: str) -> None:
+        if SAVE_WITH_DIALOG:  # the app's own window: a real Open dialog, so Save knows where the file is
+            async def choose() -> None:
+                path = await open_file(self.start_folder(kind))
+                if path is not None:
+                    self._load(kind, path.name, path=path)
+            ui.button(f"Open {FILE_LABELS[kind]}…", icon="folder_open", on_click=choose).props(
+                "outline").mark(f"open-{kind}")
+            return
+
+        async def handle(e: events.UploadEventArguments) -> None:
+            data = await e.file.read()
+            e.sender.reset()
+            self._load(kind, e.file.name, data=data)
+
+        # A hidden uploader, opened by an ordinary button so it looks like the others.
+        uploader = ui.upload(auto_upload=True, on_upload=handle).props('accept=".csv,text/csv"').classes(
+            "hidden").mark(f"uploader-{kind}")
+        ui.button(f"Upload {FILE_LABELS[kind]}…", icon="upload_file",
+                  on_click=lambda: uploader.run_method("pickFiles")).props("outline").mark(f"upload-{kind}")
 
     def loaded_line(self, kind: str) -> None:
         obj = getattr(self.s, kind, None)
@@ -325,14 +368,9 @@ class RotaApp:
                                  new, "Start new")
             ui.button(new_label, icon="add", on_click=ask_new).props("outline").mark(f"new-{kind}")
 
-            async def save() -> None:
-                if not await self.save_csv(s.csv_for(kind), s.file_name(kind)):
-                    return
-                s.mark_saved(kind)
-                (self.config_status if kind == TEMPLATE else self.teams_status).refresh()
-            button = ui.button("Save as CSV", icon="download", on_click=save).mark(f"save-{kind}")
-            if getattr(s, kind) is None:
-                button.disable()
+            for button in self.save_buttons(kind, self.config_status if kind == TEMPLATE else self.teams_status):
+                if getattr(s, kind) is None:
+                    button.disable()
 
     def editors(self, kind: str) -> tuple:
         if kind == TEMPLATE:
@@ -422,15 +460,12 @@ class RotaApp:
                 return s.template.roles[i].max_people
 
             def number(value, apply, mark):
-                field = ui.number(value=value, min=0, step=1, format="%.0f").props("dense borderless").classes(
-                    "w-10").mark(mark)
+                field = ui.number(value=value, min=0, step=1, format="%.0f").props(
+                    'dense borderless input-class="text-center"').classes("w-10").mark(mark)
                 self.commit_on_blur(field, value, apply)
 
             if r.min_people == r.max_people and (r.min_people != 1 or i in self.count_open):
                 number(r.min_people, lambda v: count(v, v), f"count:{i}")
-                if r.manual:
-                    ui.label("by hand").classes("text-caption text-grey-7").tooltip(
-                        "The solver leaves this role empty; fill it yourself on the Rota tab")
                 ui.button(icon="add", on_click=lambda: count(lo(), lo() + 1)).props(
                     "flat dense round size=sm").tooltip("Make it a range").mark(f"range:{i}")
             elif r.min_people != r.max_people:
@@ -711,13 +746,9 @@ class RotaApp:
             self.google_panel()
             self.loaded_line(UNAVAILABILITY)
             if UNAVAILABILITY in s.edited:
-                async def save_unavailability() -> None:
-                    if not await self.save_csv(s.csv_for(UNAVAILABILITY), s.file_name(UNAVAILABILITY)):
-                        return
-                    s.mark_saved(UNAVAILABILITY)
-                    self.rota_inputs.refresh()
-                ui.button("Save unavailability CSV", icon="download", on_click=save_unavailability
-                          ).props("outline").mark("save-unavailability")
+                with ui.row().classes("items-center gap-2"):
+                    ui.label("The unavailability data has changed:")
+                    self.save_buttons(UNAVAILABILITY, self.rota_inputs, outline=True)
             u = s.unavailability
             if u is not None and u.dates:
                 dates = sorted(u.dates, key=lambda rd: rd.date)
@@ -1047,22 +1078,50 @@ class RotaApp:
             self.busy = False
         self.rota_view.refresh()
 
-    async def on_save(self) -> None:
-        await self.save_csv(self.s.rota_csv(), "rota.csv")
+    def save_buttons(self, kind: str, status, outline: bool = False) -> list:
+        """Save and Save as… for a file; ``status`` is the section to refresh once saved."""
+        def tip(as_new: bool) -> str:
+            path = self.s.paths.get(kind)
+            if as_new or path is None:
+                return "Choose where to save" if SAVE_WITH_DIALOG else "Download a copy"
+            return f"Overwrite {path}"
 
-    async def save_csv(self, content: bytes, filename: str) -> bool:
-        """Save a CSV file (see ``save_file``), saying so if it went to a chosen file. False if not saved."""
+        buttons = []
+        for label, icon, as_new, mark in (("Save", "save", False, f"save-{kind}"),
+                                          ("Save as…", "save_as", True, f"save-as-{kind}")):
+            async def click(as_new=as_new) -> None:
+                if await self.save(kind, as_new) and status is not None:
+                    with self.root:
+                        status.refresh()
+            b = ui.button(label, icon=icon, on_click=click).tooltip(tip(as_new)).mark(mark)
+            if outline or as_new:
+                b.props("outline")
+            buttons.append(b)
+        return buttons
+
+    async def save(self, kind: str, as_new: bool = False) -> bool:
+        """Save a file: overwrite where it came from (Save), or ask where (Save as, or not known). False if not saved."""
+        s = self.s
+        content = s.csv_to_save(kind)
+        path = s.paths.get(kind)
         try:
-            with self.root:  # the button may have been redrawn away by the time this runs
-                saved = await save_file(content, filename)
+            if path is not None and not as_new:
+                path.write_bytes(content)
+                saved: Path | bool = path
+            else:
+                with self.root:  # the button may have been redrawn away by the time this runs
+                    saved = await save_file(content, s.file_name(kind), self.start_folder(kind))
         except OSError as e:
             with self.root:
                 ui.notify(f"Couldn't save the file: {e}", type="negative")
             return False
+        if not saved:
+            return False
+        s.saved_to(kind, saved if isinstance(saved, Path) else None)
         if isinstance(saved, Path):
             with self.root:
                 ui.notify(f"Saved {saved}", type="positive")
-        return bool(saved)
+        return True
 
     @ui.refreshable_method
     def rota_view(self) -> None:
@@ -1075,13 +1134,12 @@ class RotaApp:
                 ui.number("Time limit (seconds)", min=1, max=3600, step=10, format="%.0f").bind_value(
                     s, "time_limit").classes("w-40").props("dense")
                 gen = ui.button("Generate", icon="auto_fix_high", on_click=self.on_generate).mark("generate")
-                save = ui.button("Save rota as CSV", icon="download", on_click=self.on_save).props(
-                    "outline").mark("save")
+                saves = self.save_buttons(ROTA, None, outline=True)
                 if self.busy:
                     gen.disable()
-                    save.disable()
-                elif s.rota is None:
-                    save.disable()
+                for button in saves:
+                    if self.busy or s.rota is None:
+                        button.disable()
             if self.busy:
                 with ui.row().classes("items-center gap-2"):
                     ui.spinner(size="md")
@@ -1302,8 +1360,8 @@ def start(session: Session | None = None, port: int | None = None, show: bool = 
     global SAVE_WITH_DIALOG
     SAVE_WITH_DIALOG = save_dialog_wanted(native)
     if native:
-        # pywebview blocks downloads unless told otherwise; the Save buttons use them
-        # (except on a Mac, where they use a save dialog: see save_file).
+        # The Save buttons use the system's save dialog (see save_file); downloads are
+        # allowed too, in case anything else on the page makes one.
         app.native.settings["ALLOW_DOWNLOADS"] = True
         print(f"Church Rota is running in its own window (server http://127.0.0.1:{port})")
     else:

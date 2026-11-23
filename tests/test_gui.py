@@ -16,7 +16,8 @@ from conftest import EXAMPLE
 def example_session() -> Session:
     s = Session(time_limit=5)
     for kind in (TEMPLATE, TEAMS, UNAVAILABILITY):
-        s.load(kind, path=EXAMPLE / f"{kind}.csv")
+        # As uploads, so no Save button can overwrite the example files.
+        s.load(kind, (EXAMPLE / f"{kind}.csv").read_bytes(), f"{kind}.csv")
     return s
 
 
@@ -67,7 +68,7 @@ def test_generate_shows_the_rota_and_save_downloads_it():
         table = user.find(marker="rota-table").elements.pop()
         assert isinstance(table, ui.table)
         assert len(table.rows) == len(session.rota.rows)
-        user.find(marker="save").click()
+        user.find(marker="save-rota").click()
         response = await user.download.next()
         assert response.content == session.rota_csv()
 
@@ -290,7 +291,7 @@ def test_generate_keeps_a_cell_entered_by_hand():
         user.find(marker="generate").click()
         await user.should_see("How the solver went", retries=300)
         assert session.rota.get(row, d) == name
-        user.find(marker="save").click()
+        user.find(marker="save-rota").click()
         response = await user.download.next()
         assert name in response.content.decode()
 
@@ -320,5 +321,91 @@ def test_click_a_date_to_mark_a_special_week():
         user.find(marker="save-unavailability").click()
         await user.download.next()  # the Save buttons' handlers are async (see app.save_file)
         assert "unavailability" not in session.edited
+
+    run_page(session, script)
+
+
+# ----- Save, Save as and Open -----
+
+
+def path_session(tmp_path) -> Session:
+    """The example files copied to tmp_path and loaded from there, as the command line does."""
+    s = Session(time_limit=5)
+    for kind in (TEMPLATE, TEAMS, UNAVAILABILITY):
+        f = tmp_path / f"{kind}.csv"
+        f.write_bytes((EXAMPLE / f"{kind}.csv").read_bytes())
+        s.load(kind, path=f)
+    return s
+
+
+def test_save_overwrites_a_file_opened_from_a_path(tmp_path):
+    session = path_session(tmp_path)
+    target = tmp_path / "template.csv"
+
+    async def script(user):
+        await user.should_see(marker="add-team")
+        user.find(marker="add-team").click()
+        assert "template" in session.edited
+        user.find(marker="save-template").click()
+        await user.should_see(f"Saved {target}")
+        assert target.read_bytes() == session.csv_for(TEMPLATE)
+        assert "template" not in session.edited
+        # Save as in a browser downloads a copy and leaves the file where it was.
+        user.find(marker="save-as-template").click()
+        await user.download.next()
+        assert session.paths[TEMPLATE] == target.resolve()
+
+    run_page(session, script)
+
+
+def test_uploaded_file_downloads_on_save(tmp_path):
+    session = example_session()
+    session.load(TEMPLATE, (EXAMPLE / "template.csv").read_bytes(), "template.csv")
+    assert TEMPLATE not in session.paths
+
+    async def script(user):
+        await user.should_see(marker="save-template")
+        user.find(marker="save-template").click()
+        response = await user.download.next()
+        assert response.content == session.csv_for(TEMPLATE)
+
+    run_page(session, script)
+
+
+def test_app_window_opens_and_saves_with_dialogs(tmp_path, monkeypatch):
+    from nicegui import app
+
+    from churchrota.gui import app as gui_app
+
+    session = path_session(tmp_path)
+    copy = tmp_path / "copy" / "teams 2.csv"
+    copy.parent.mkdir()
+    calls = []
+
+    class Window:
+        def signal_server_shutdown(self):
+            pass
+
+        async def create_file_dialog(self, dialog_type, **kwargs):
+            calls.append((dialog_type, kwargs))
+            return (str(copy),) if dialog_type == gui_app.FILE_DIALOG_SAVE else (str(tmp_path / "teams.csv"),)
+
+    monkeypatch.setattr(gui_app, "SAVE_WITH_DIALOG", True)
+    monkeypatch.setattr(app.native, "main_window", Window(), raising=False)
+
+    async def script(user):
+        await user.should_see(marker="open-teams")
+        user.find(marker="save-as-teams").click()
+        await user.should_see(f"Saved {copy}")
+        assert copy.read_bytes() == session.csv_for(TEAMS)
+        assert calls[-1] == (gui_app.FILE_DIALOG_SAVE,
+                             {"save_filename": "teams.csv", "directory": str(tmp_path.resolve())})
+        assert session.paths[TEAMS] == copy.resolve()  # Save now overwrites the copy
+
+        user.find(marker="open-teams").click()
+        await user.should_see("Loaded teams.csv")
+        assert calls[-1][0] == gui_app.FILE_DIALOG_OPEN
+        assert calls[-1][1]["directory"] == str(copy.parent.resolve())
+        assert session.paths[TEAMS] == (tmp_path / "teams.csv").resolve()
 
     run_page(session, script)

@@ -160,9 +160,9 @@ def test_no_webview2_check_off_windows(monkeypatch):
 
 
 @pytest.mark.parametrize("native, platform, wanted", [
-    (True, "darwin", True), (True, "win32", False), (False, "darwin", False), (False, "linux", False),
+    (True, "darwin", True), (True, "win32", True), (False, "darwin", False), (False, "linux", False),
 ])
-def test_save_dialog_only_in_the_mac_window(native, platform, wanted):
+def test_file_dialogs_in_the_app_window(native, platform, wanted):
     from churchrota.gui import app as gui_app
     assert gui_app.save_dialog_wanted(native, platform) is wanted
 

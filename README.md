@@ -202,20 +202,22 @@ Start the app in your web browser:
 
 The page has three tabs, one for each step:
 
-1. **Config**: upload the rota template, or press **New template** to start an empty one. Then edit it:
+**Opening and saving files.** In the installed app, load each file with its **Open …** button (the usual Windows or Mac dialog). **Save** then overwrites the file you opened, and **Save as…** asks where to save, starting in the same folder; after that, **Save** overwrites the new file. In a web browser (`./rota gui`) the page can't see where a file came from, so files are uploaded instead, and **Save** downloads a copy. The exception is files given on the command line (`--template` etc.), which **Save** overwrites. **Save as…** always downloads a copy. Hover over **Save** to see which file it will overwrite.
+
+1. **Config**: open (or upload) the rota template, or press **New template** to start an empty one. Then edit it:
    - **Teams and roles**: each team is on its own line, with its roles to the right. Click a team or role name to change it. A role needs one person until you press its **+** to give a number (set it to 0 for a role you fill by hand: it stays in the rota but Generate leaves it empty); press **+** again to make it a range (for example `4 - 5`: four needed, a fifth optional), or **-** to go back to a single number. Add roles with the **+** after a team's roles and teams with **Add team**; remove them with the cross or bin buttons.
    - **Roles one person can do in the same week**: normally a person has one role a week. Each pair listed here (for example *Music: Band Lead + Male Vocalist*) may be done by the same person on the same date. A person can do three roles only if all three pairs are listed. Press **Add pair** and choose the two roles; click a pair's cross to remove it. These are the template's `COMBINE` rows.
    - **Special week types**: name each one and choose the teams or roles that aren't needed on it.
    - **Constraints**, grouped as hard and soft: choose the team or role each applies to and its number of weeks, switch it between hard and soft, and set a soft one's weight. Untick a constraint to leave it out without deleting it (it's saved with `enabled` set to `FALSE`). Add constraints with the **Add hard constraint** and **Add soft constraint** menus.
-   - Press **Save as CSV** to download the template.
-2. **Teams**: upload the teams list, or press **New teams list**. Each person is on one line with the roles they can do, chosen from the template's roles. Add someone by typing their name, choosing their first role and pressing **Add person**. Click a name to change it, use the roles box to add or remove roles, and the bin button to take someone off the list. A search box filters the list. Press **Save as CSV** to download it.
+   - Press **Save** or **Save as…** to keep your changes.
+2. **Teams**: open (or upload) the teams list, or press **New teams list**. Each person is on one line with the roles they can do, chosen from the template's roles. Add someone by typing their name, choosing their first role and pressing **Add person**. Click a name to change it, use the roles box to add or remove roles, and the bin button to take someone off the list. A search box filters the list. Press **Save** or **Save as…** to keep your changes.
 3. **Rota**:
-   - get the unavailability data: either upload an unavailability file, or make a Google Form and fetch its answers (see [Unavailability by Google Form](#unavailability-by-google-form)). This also sets the rota dates;
-   - press **Generate empty rota**, or upload an existing rota whose names should be kept (as with `solve --rota`);
+   - get the unavailability data: either open (or upload) an unavailability file, or make a Google Form and fetch its answers (see [Unavailability by Google Form](#unavailability-by-google-form)). This also sets the rota dates;
+   - press **Generate empty rota**, or open (or upload) an existing rota whose names should be kept (as with `solve --rota`);
    - set the time limit and press **Generate**. The rota appears as a table, with dates across and one row per role slot. Unfilled required slots are red, empty optional slots are light grey, roles not needed that week show `-`, pinned names (kept when you generate) are bold, and cells that break a hard constraint are outlined in red;
    - below the table, a summary shows the same things as `rota check`: slots filled, unfilled required slots, broken constraints, soft penalties and warnings;
    - click any cell to change it, before or after generating (see below);
-   - press **Save rota as CSV** to download the rota, with your changes.
+   - press **Save** or **Save as…** next to **Generate** to keep the rota, with your changes.
 
 Pressing **Generate** again starts from the pinned names only, not from the last result. Problems in an uploaded file are listed under it, with the file and row. The previous file of that kind stays loaded until a valid one is uploaded.
 
@@ -240,7 +242,7 @@ You are never stopped from breaking a constraint. After each change a message sa
 
 #### Special Sundays
 
-Click a date in the table's header row to mark that Sunday as a special week (one of the week types defined on the Config tab, such as an All-Age service) or back to a normal week. The week type shows in red under the date, and the roles it switches off show `-` and are left out when you generate. Names the solver had put in those cells are removed; pinned names are kept (and flagged as breaking a hard constraint) so you can decide what to do with them. Week types start from the `week_type` column of the unavailability file's DATE rows, and the rota CSV can't hold them, so to keep a change press **Save unavailability CSV** (under the unavailability file) and upload that file next time.
+Click a date in the table's header row to mark that Sunday as a special week (one of the week types defined on the Config tab, such as an All-Age service) or back to a normal week. The week type shows in red under the date, and the roles it switches off show `-` and are left out when you generate. Names the solver had put in those cells are removed; pinned names are kept (and flagged as breaking a hard constraint) so you can decide what to do with them. Week types start from the `week_type` column of the unavailability file's DATE rows, and the rota CSV can't hold them, so to keep a change press **Save** (under the unavailability file, where it says the data has changed) and use that file next time.
 
 #### Unavailability by Google Form
 
@@ -249,7 +251,7 @@ This needs the one-off [Google Form setup](#google-form-setup) below.
 1. On the Rota tab, press **Sign in with Google**. A Google sign-in page opens in your browser; choose your account and allow access (see the note below about the "unverified app" warning). The app then shows who is signed in. You stay signed in between sessions; **Sign out** makes the app forget your sign-in.
 2. Press **Create unavailability form**. Choose the rota dates: set the first and last Sunday and press **Every Sunday**, then remove single dates (the cross on each) or add others. If an unavailability file is loaded, its dates are the starting point. Give the form a title and press **Create form**.
 3. The app shows two links: **Link to share** (send it to everyone on the rota) and **See the answers / edit the form** (opens the form in Google Forms, which you can change there, for example to stop accepting answers). The form asks for each person's name (a list of everyone on the teams list, or typed if not listed), the Sundays they can't serve, and optionally someone to serve with on the same or different weeks.
-4. When the answers are in (days or weeks later: the app remembers the form), press **Get unavailability data**. The answers become the unavailability data, marked "changed, not saved yet": press **Save unavailability CSV** to keep a copy. If someone answered more than once, their latest answer counts. Names typed in are matched to the teams list ignoring case; anyone not on it is listed as a warning and ignored until you add them on the Teams tab. Special Sundays you've marked on the rota are kept. You can fetch again whenever you like.
+4. When the answers are in (days or weeks later: the app remembers the form), press **Get unavailability data**. The answers become the unavailability data, marked "changed, not saved yet": press **Save as…** under it to keep a copy. If someone answered more than once, their latest answer counts. Names typed in are matched to the teams list ignoring case; anyone not on it is listed as a warning and ignored until you add them on the Teams tab. Special Sundays you've marked on the rota are kept. You can fetch again whenever you like.
 
 Pressing **Create unavailability form** again replaces the remembered form with a new one (after asking). The old form stays in your Google Drive, but the app can't fetch its answers any more.
 
