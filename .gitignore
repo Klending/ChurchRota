@@ -1,4 +1,7 @@
-# Real source data containing personal information - do not commit
+# Your church's real data (real names): everything in data/, including the legacy
+# MasterRota sheets in data/legacy/. Never commit it.
+/data/
+# Older locations, kept ignored in case files are put back there.
 example/MasterRota*.csv
 
 # Python

@@ -15,7 +15,8 @@ from conftest import EXAMPLE, TEMPLATE_HEADER, constraint, role, week_type
 
 
 def template_equal(a, b) -> bool:
-    return a.roles == b.roles and a.week_types == b.week_types and a.constraints == b.constraints
+    return (a.roles == b.roles and a.week_types == b.week_types and a.constraints == b.constraints
+            and a.combine == b.combine)
 
 
 # ----- writing CSV -----
@@ -164,9 +165,9 @@ def test_constraint_editing():
     c = t.constraints[n]
     assert (c.team, c.role, c.per_weeks, c.strength, c.weight, c.enabled) == (
         "Tech", "Sound", 4, Strength.SOFT, ed.DEFAULT_WEIGHT, True)
-    t = ed.update_constraint(t, n, scope=("Music", "Lead"), per_weeks=6.0, weight=2, enabled=False)
+    t = ed.update_constraint(t, n, scope=("Music", "Band Lead"), per_weeks=6.0, weight=2, enabled=False)
     c = t.constraints[n]
-    assert (c.team, c.role, c.per_weeks, c.weight, c.enabled) == ("Music", "Lead", 6, 2, False)
+    assert (c.team, c.role, c.per_weeks, c.weight, c.enabled) == ("Music", "Band Lead", 6, 2, False)
     with pytest.raises(EditError):
         ed.update_constraint(t, n, scope=("Music", None))  # a role rule needs a role
     with pytest.raises(EditError):

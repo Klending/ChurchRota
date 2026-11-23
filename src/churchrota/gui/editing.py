@@ -13,7 +13,8 @@ user, and nothing changes. Problems between rows or files (for example a
 week type left switching off nothing at all) are left to the validation.
 
 Renaming or removing a team or role follows through to the week types,
-constraints and teams list that name it, so the files stay consistent.
+constraints, COMBINE pairs and teams list that name it, so the files stay
+consistent.
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Iterable
 
-from ..models import ConstraintDef, Person, RoleDef, Rule, Strength, TeamEntry, TeamsList, Template, WeekTypeOff, norm
+from ..models import CombineDef, ConstraintDef, Person, RoleDef, Rule, Strength, TeamEntry, TeamsList, Template, WeekTypeOff, norm
 
 
 class EditError(ValueError):
@@ -52,6 +53,7 @@ def copy_template(t: Template) -> Template:
         roles=list(t.roles),
         week_types={k: (name, list(offs)) for k, (name, offs) in t.week_types.items()},
         constraints=list(t.constraints),
+        combine=list(t.combine),
         source=t.source,
     )
 
@@ -123,6 +125,7 @@ def rename_team(t: Template, teams: TeamsList | None, old: str, new: str) -> tup
     for _key, (_name_, offs) in t.week_types.items():
         offs[:] = [replace(o, team=new) if _is(o.team, old) else o for o in offs]
     t.constraints = [replace(c, team=new) if _is(c.team, old) else c for c in t.constraints]
+    t.combine = [replace(c, team=new) if _is(c.team, old) else c for c in t.combine]
     if teams is not None:
         teams = teams_from_entries(
             (replace(e, team=new) if _is(e.team, old) else e for e in teams.entries), teams.source
@@ -137,6 +140,7 @@ def remove_team(t: Template, teams: TeamsList | None, team: str) -> tuple[Templa
     for _key, (_name_, offs) in t.week_types.items():
         offs[:] = [o for o in offs if not _is(o.team, team)]
     t.constraints = [c for c in t.constraints if not _is(c.team, team)]
+    t.combine = [c for c in t.combine if not _is(c.team, team)]
     if teams is not None:
         teams = teams_from_entries((e for e in teams.entries if not _is(e.team, team)), teams.source)
     return t, teams
@@ -166,6 +170,11 @@ def rename_role(t: Template, teams: TeamsList | None, index: int, new: str) -> t
     for _key, (_name_, offs) in t.week_types.items():
         offs[:] = [replace(o, role=new) if same(o.team, o.role) else o for o in offs]
     t.constraints = [replace(c, role=new) if same(c.team, c.role) else c for c in t.constraints]
+    t.combine = [
+        replace(c, **({"role": new} if same(c.team, c.role) else {}),
+                **({"with_role": new} if same(c.team, c.with_role) else {}))
+        for c in t.combine
+    ]
     if teams is not None:
         teams = teams_from_entries(
             (replace(e, role=new) if same(e.team, e.role) else e for e in teams.entries), teams.source
@@ -190,6 +199,7 @@ def remove_role(t: Template, teams: TeamsList | None, index: int) -> tuple[Templ
     for _key, (_name_, offs) in t.week_types.items():
         offs[:] = [o for o in offs if not same(o.team, o.role)]
     t.constraints = [c for c in t.constraints if not same(c.team, c.role)]
+    t.combine = [c for c in t.combine if not (same(c.team, c.role) or same(c.team, c.with_role))]
     if teams is not None:
         teams = teams_from_entries((e for e in teams.entries if not same(e.team, e.role)), teams.source)
     return t, teams
@@ -344,6 +354,35 @@ def remove_constraint(t: Template, index: int) -> Template:
     t = copy_template(t)
     del t.constraints[index]
     return t
+
+
+# ----- roles one person can do in the same week (COMBINE rows) -----
+
+
+def add_combine(t: Template, team: str, role: str, with_role: str) -> Template:
+    """Let one person fill both roles of the team in the same week."""
+    roles = {r.key for r in t.roles}
+    for name in (role, with_role):
+        if (norm(team), norm(name)) not in roles:
+            raise EditError(f"{team} has no role called {name}.")
+    if _is(role, with_role):
+        raise EditError("Choose two different roles.")
+    c = CombineDef(_team_spelling(t, team), _role_spelling(t, team, role), _role_spelling(t, team, with_role))
+    if any(other.keys == c.keys for other in t.combine):
+        raise EditError(f"{c.role} and {c.with_role} can already be done together.")
+    t = copy_template(t)
+    t.combine.append(c)
+    return t
+
+
+def remove_combine(t: Template, index: int) -> Template:
+    t = copy_template(t)
+    del t.combine[index]
+    return t
+
+
+def _role_spelling(t: Template, team: str, role: str) -> str:
+    return next((r.role for r in t.roles if r.key == (norm(team), norm(role))), role)
 
 
 # ----- teams list -----

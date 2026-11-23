@@ -92,6 +92,11 @@ class Problem:
 
         self.pairs: list[Pair] = self._build_pairs()
 
+        # Pairs of roles one person may fill in the same week.
+        self.combinable: set[frozenset[RoleKey]] = {
+            c.keys for c in template.combine if len(c.keys) == 2
+        }
+
     def _build_pairs(self) -> list[Pair]:
         pairs: dict[tuple[str, str], Pair] = {}
         src = self.unavailability.source
@@ -154,6 +159,10 @@ class Problem:
     def eligible(self, person: str, role: RoleKey) -> bool:
         p = self.teams.people.get(person)
         return p is not None and role in p.roles
+
+    def can_combine(self, a: RoleKey, b: RoleKey) -> bool:
+        """May one person fill both roles in the same week (a COMBINE pair)?"""
+        return a != b and frozenset((a, b)) in self.combinable
 
     def available(self, person: str, d: date) -> bool:
         return d not in self._unavailable.get(person, set())

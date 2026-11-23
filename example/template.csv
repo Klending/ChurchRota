@@ -1,41 +1,71 @@
-record_type,team,role,min_people,max_people,week_type,rule,per_weeks,strength,weight,enabled
-ROLE,Tech,Sound,1,,,,,,,
-ROLE,Tech,Visuals,1,,,,,,,
-ROLE,Music,Lead,1,,,,,,,
-ROLE,Music,Musician,2,4,,,,,,
-ROLE,Scramblers,Lead,1,,,,,,,
-ROLE,Scramblers,MJC,1,,,,,,,
-ROLE,Scramblers,Helper,2,,,,,,,
-ROLE,Scramblers,Reserve,1,,,,,,,
-ROLE,Climbers,Lead,1,,,,,,,
-ROLE,Climbers,Helper,2,,,,,,,
-ROLE,Adventurers,Lead,1,,,,,,,
-ROLE,Adventurers,Helper,2,,,,,,,
-ROLE,Explorers,Lead,1,,,,,,,
-ROLE,Explorers,Helper,2,3,,,,,,
-ROLE,Pathfinders,Helper,2,,,,,,,
-ROLE,Welcoming,Lead,1,,,,,,,
-ROLE,Welcoming,Welcomer,5,6,,,,,,
-ROLE,Practicalities,Lead,1,,,,,,,
-ROLE,Practicalities,Helper,4,,,,,,,
-WEEK_TYPE,Climbers,,,,All Age,,,,,
-WEEK_TYPE,Adventurers,,,,All Age,,,,,
-WEEK_TYPE,Explorers,,,,All Age,,,,,
-WEEK_TYPE,Pathfinders,,,,All Age,,,,,
-CONSTRAINT,Tech,,,,,TEAM_FREQUENCY,4,HARD,,TRUE
-CONSTRAINT,Music,,,,,TEAM_FREQUENCY,4,HARD,,TRUE
-CONSTRAINT,Scramblers,,,,,TEAM_FREQUENCY,4,HARD,,TRUE
-CONSTRAINT,Climbers,,,,,TEAM_FREQUENCY,4,HARD,,TRUE
-CONSTRAINT,Adventurers,,,,,TEAM_FREQUENCY,4,HARD,,TRUE
-CONSTRAINT,Explorers,,,,,TEAM_FREQUENCY,4,HARD,,TRUE
-CONSTRAINT,Pathfinders,,,,,TEAM_FREQUENCY,4,HARD,,TRUE
-CONSTRAINT,Welcoming,,,,,TEAM_FREQUENCY,4,HARD,,TRUE
-CONSTRAINT,Practicalities,,,,,TEAM_FREQUENCY,4,HARD,,TRUE
-CONSTRAINT,Explorers,Lead,,,,ROLE_FREQUENCY,12,HARD,,TRUE
-CONSTRAINT,Adventurers,Lead,,,,ROLE_FREQUENCY,6,HARD,,TRUE
-CONSTRAINT,Climbers,Lead,,,,ROLE_FREQUENCY,6,HARD,,TRUE
-CONSTRAINT,Scramblers,Lead,,,,ROLE_FREQUENCY,12,HARD,,TRUE
-CONSTRAINT,Scramblers,MJC,,,,ROLE_FREQUENCY,12,HARD,,TRUE
-CONSTRAINT,,,,,,TOTAL_FREQUENCY,2,HARD,,TRUE
-CONSTRAINT,,,,,,CONSECUTIVE,,SOFT,5,TRUE
-CONSTRAINT,,,,,,PAIRING,,SOFT,10,TRUE
+record_type,team,role,min_people,max_people,week_type,rule,per_weeks,strength,weight,enabled,with_role
+ROLE,Tech,Sound,1,,,,,,,,
+ROLE,Tech,Visuals,1,,,,,,,,
+ROLE,Music,Band Lead,1,,,,,,,,
+ROLE,Music,Male Vocalist,1,,,,,,,,
+ROLE,Music,Female Vocalist,1,,,,,,,,
+ROLE,Music,Rhythm Guitarist,1,,,,,,,,
+ROLE,Music,Bass Guitarist,1,,,,,,,,
+ROLE,Music,Drummer,1,,,,,,,,
+ROLE,Music,Pianist,0,1,,,,,,,
+ROLE,Music,Solo / 2nd Guitar,0,1,,,,,,,
+ROLE,Scramblers,Lead,1,,,,,,,,
+ROLE,Scramblers,MJC,1,,,,,,,,
+ROLE,Scramblers,Helper,2,,,,,,,,
+ROLE,Scramblers,Reserve,1,,,,,,,,
+ROLE,Climbers,Lead,1,,,,,,,,
+ROLE,Climbers,Helper,2,,,,,,,,
+ROLE,Adventurers,Lead,1,,,,,,,,
+ROLE,Adventurers,Helper,2,,,,,,,,
+ROLE,Explorers,Lead,1,,,,,,,,
+ROLE,Explorers,Helper,2,3,,,,,,,
+ROLE,Pathfinders,Helper,2,,,,,,,,
+ROLE,Welcoming,Lead,1,,,,,,,,
+ROLE,Welcoming,Welcomer,5,6,,,,,,,
+ROLE,Practicalities,Lead,1,,,,,,,,
+ROLE,Practicalities,Helper,4,,,,,,,,
+WEEK_TYPE,Climbers,,,,All Age,,,,,,
+WEEK_TYPE,Adventurers,,,,All Age,,,,,,
+WEEK_TYPE,Explorers,,,,All Age,,,,,,
+WEEK_TYPE,Pathfinders,,,,All Age,,,,,,
+CONSTRAINT,Tech,,,,,TEAM_FREQUENCY,4,HARD,,TRUE,
+CONSTRAINT,Music,Band Lead,,,,ROLE_FREQUENCY,2,HARD,,TRUE,
+CONSTRAINT,Music,Male Vocalist,,,,ROLE_FREQUENCY,4,HARD,,TRUE,
+CONSTRAINT,Music,Female Vocalist,,,,ROLE_FREQUENCY,4,HARD,,TRUE,
+CONSTRAINT,Music,Rhythm Guitarist,,,,ROLE_FREQUENCY,2,HARD,,TRUE,
+CONSTRAINT,Music,Bass Guitarist,,,,ROLE_FREQUENCY,4,HARD,,TRUE,
+CONSTRAINT,Music,Drummer,,,,ROLE_FREQUENCY,4,HARD,,TRUE,
+CONSTRAINT,Music,Pianist,,,,ROLE_FREQUENCY,4,HARD,,TRUE,
+CONSTRAINT,Music,Solo / 2nd Guitar,,,,ROLE_FREQUENCY,4,HARD,,TRUE,
+CONSTRAINT,Scramblers,,,,,TEAM_FREQUENCY,4,HARD,,TRUE,
+CONSTRAINT,Climbers,,,,,TEAM_FREQUENCY,4,HARD,,TRUE,
+CONSTRAINT,Adventurers,,,,,TEAM_FREQUENCY,4,HARD,,TRUE,
+CONSTRAINT,Explorers,,,,,TEAM_FREQUENCY,4,HARD,,TRUE,
+CONSTRAINT,Pathfinders,,,,,TEAM_FREQUENCY,4,HARD,,TRUE,
+CONSTRAINT,Welcoming,,,,,TEAM_FREQUENCY,4,HARD,,TRUE,
+CONSTRAINT,Practicalities,,,,,TEAM_FREQUENCY,4,HARD,,TRUE,
+CONSTRAINT,Explorers,Lead,,,,ROLE_FREQUENCY,12,HARD,,TRUE,
+CONSTRAINT,Adventurers,Lead,,,,ROLE_FREQUENCY,6,HARD,,TRUE,
+CONSTRAINT,Climbers,Lead,,,,ROLE_FREQUENCY,6,HARD,,TRUE,
+CONSTRAINT,Scramblers,Lead,,,,ROLE_FREQUENCY,12,HARD,,TRUE,
+CONSTRAINT,Scramblers,MJC,,,,ROLE_FREQUENCY,12,HARD,,TRUE,
+CONSTRAINT,,,,,,TOTAL_FREQUENCY,2,HARD,,TRUE,
+CONSTRAINT,,,,,,CONSECUTIVE,,SOFT,5,TRUE,
+CONSTRAINT,,,,,,PAIRING,,SOFT,10,TRUE,
+COMBINE,Music,Band Lead,,,,,,,,,Male Vocalist
+COMBINE,Music,Band Lead,,,,,,,,,Female Vocalist
+COMBINE,Music,Band Lead,,,,,,,,,Rhythm Guitarist
+COMBINE,Music,Band Lead,,,,,,,,,Bass Guitarist
+COMBINE,Music,Band Lead,,,,,,,,,Pianist
+COMBINE,Music,Band Lead,,,,,,,,,Drummer
+COMBINE,Music,Band Lead,,,,,,,,,Solo / 2nd Guitar
+COMBINE,Music,Male Vocalist,,,,,,,,,Rhythm Guitarist
+COMBINE,Music,Male Vocalist,,,,,,,,,Bass Guitarist
+COMBINE,Music,Male Vocalist,,,,,,,,,Pianist
+COMBINE,Music,Male Vocalist,,,,,,,,,Drummer
+COMBINE,Music,Male Vocalist,,,,,,,,,Solo / 2nd Guitar
+COMBINE,Music,Female Vocalist,,,,,,,,,Rhythm Guitarist
+COMBINE,Music,Female Vocalist,,,,,,,,,Bass Guitarist
+COMBINE,Music,Female Vocalist,,,,,,,,,Pianist
+COMBINE,Music,Female Vocalist,,,,,,,,,Drummer
+COMBINE,Music,Female Vocalist,,,,,,,,,Solo / 2nd Guitar

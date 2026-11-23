@@ -1,6 +1,6 @@
 # Proposed CSV formats (draft for review)
 
-Four files. `template.csv`, `teams.csv` and `unavailability.csv` in this folder hold example data converted from the legacy `MasterRota*.csv` sheets. `rota.csv` holds only its header row.
+Four files. `template.csv`, `teams.csv` and `unavailability.csv` in this folder hold example data converted from the church's legacy `MasterRota*.csv` sheets (kept, git-ignored, in `data/legacy/`). `rota.csv` holds only its header row.
 
 General conventions (all files):
 - UTF-8, comma-separated, first row is the header. Column order doesn't matter; the header names do.
@@ -19,7 +19,7 @@ The plan says the template is a single file, so each row has a `record_type` and
 
 | Column | Used by | Meaning |
 |---|---|---|
-| `record_type` | all | `ROLE`, `WEEK_TYPE` or `CONSTRAINT` |
+| `record_type` | all | `ROLE`, `WEEK_TYPE`, `CONSTRAINT` or `COMBINE` |
 | `team` | all | Team name |
 | `role` | all | Role name within the team |
 | `min_people` | ROLE | People needed. Empty means 1 |
@@ -30,6 +30,7 @@ The plan says the template is a single file, so each row has a `record_type` and
 | `strength` | CONSTRAINT | `HARD` or `SOFT` |
 | `weight` | CONSTRAINT | Penalty weight. Required for `SOFT`, ignored for `HARD` |
 | `enabled` | CONSTRAINT | `TRUE` / `FALSE`. Empty means `TRUE` |
+| `with_role` | COMBINE | The second role of the pair. The column may be left out of files without COMBINE rows |
 
 Row types:
 - **ROLE**: one row per role. The team list is whatever teams appear in ROLE rows. Examples: `Explorers / Lead` (min 1), `Welcomers / Helpers` (min 4, max 5).
@@ -43,7 +44,9 @@ Row types:
   - `PAIRING`: `team`, `role` and `per_weeks` are empty. This row only sets the strength and weight for the same-week and opposite-week preferences people give in the unavailability file.
   - These rules apply to everyone; there are no per-person overrides. More than one row per rule is allowed (e.g. one per team).
 
-The built-in constraints (available, one role per week, eligible roles only) aren't listed because they are always hard.
+- **COMBINE**: `team`, `role` and `with_role`, two different roles of the same team. One person may fill both roles in the same week (e.g. `Music / Band Lead` with `Male Vocalist`). Without a COMBINE row, a person has at most one role a week. Pairs combine pairwise: a person can hold three roles in one week only if all three pairs are listed. Listing the same pair twice (in either order) gives a warning.
+
+The built-in constraints (available, one role per week unless COMBINE allows the pair, eligible roles only) aren't listed because they are always hard. The frequency, consecutive and pairing rules and the solver's fairness count **weeks served**: someone in three combined roles on one date has served once that week.
 
 ## 2. `teams.csv`: who can do what
 

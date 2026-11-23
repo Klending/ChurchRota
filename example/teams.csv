@@ -7,14 +7,14 @@ Abigail Sackville,Practicalities,Helper
 Abigail Sackville,Welcoming,Welcomer
 Adele Kendrick,Climbers,Helper
 Adele Kendrick,Climbers,Lead
-Aidan Tremlett,Music,Musician
+Aidan Tremlett,Music,Pianist
 Alana Oakley,Welcoming,Welcomer
 Albert Calloway,Explorers,Helper
 Albert Calloway,Explorers,Lead
 Albert Sheridan,Welcoming,Welcomer
 Alfie Abbott,Practicalities,Helper
 Amber Abbott,Climbers,Helper
-Angus Quayle,Music,Musician
+Angus Quayle,Music,Bass Guitarist
 Anita Ainsworth,Climbers,Helper
 Arthur Gilbey,Scramblers,Helper
 Arthur Gilbey,Scramblers,Lead
@@ -39,7 +39,7 @@ Bonnie Kaur,Scramblers,Helper
 Bonnie Kaur,Scramblers,Lead
 Bonnie Kaur,Scramblers,MJC
 Bonnie Kaur,Scramblers,Reserve
-Bruno Harker,Music,Musician
+Bruno Harker,Music,Bass Guitarist
 Bruno Harker,Practicalities,Helper
 Bruno Harker,Scramblers,Helper
 Bruno Harker,Scramblers,Reserve
@@ -68,7 +68,7 @@ Cyril Coates,Welcoming,Lead
 Cyril Coates,Welcoming,Welcomer
 Cyril Drummond,Scramblers,Helper
 Cyril Drummond,Scramblers,Reserve
-Daisy Pickering,Music,Musician
+Daisy Pickering,Music,Female Vocalist
 Daisy Pickering,Scramblers,Helper
 Daisy Pickering,Scramblers,Lead
 Daisy Pickering,Scramblers,MJC
@@ -76,13 +76,14 @@ Daisy Pickering,Scramblers,Reserve
 Dante Maddox,Practicalities,Helper
 Dante Maddox,Scramblers,Helper
 Dante Maddox,Scramblers,Reserve
-Dante Sandoval,Music,Musician
+Dante Sandoval,Music,Solo / 2nd Guitar
 Dante Sandoval,Practicalities,Helper
 Dante Sandoval,Practicalities,Lead
 Dante Sandoval,Scramblers,Helper
 Dante Sandoval,Scramblers,Reserve
-Desmond Coates,Music,Lead
-Desmond Coates,Music,Musician
+Desmond Coates,Music,Band Lead
+Desmond Coates,Music,Male Vocalist
+Desmond Coates,Music,Rhythm Guitarist
 Desmond Coates,Welcoming,Welcomer
 Dora Nakamura,Adventurers,Helper
 Dora Nakamura,Adventurers,Lead
@@ -106,17 +107,18 @@ Esme Larkin,Practicalities,Helper
 Esme Larkin,Practicalities,Lead
 Eugene Prescott,Welcoming,Welcomer
 Evelyn Fenwick,Pathfinders,Helper
-Fergus Brindley,Music,Lead
-Fergus Brindley,Music,Musician
+Fergus Brindley,Music,Band Lead
+Fergus Brindley,Music,Male Vocalist
+Fergus Brindley,Music,Rhythm Guitarist
 Fergus Gilbey,Scramblers,Helper
 Fergus Gilbey,Scramblers,Reserve
 Fergus Gilbey,Welcoming,Welcomer
 Fern Whitlock,Explorers,Helper
 Fern Whitlock,Explorers,Lead
-Flora Ellery,Music,Musician
+Flora Ellery,Music,Female Vocalist
 Flora Ellery,Pathfinders,Helper
-Flora Keating,Music,Lead
-Flora Keating,Music,Musician
+Flora Keating,Music,Band Lead
+Flora Keating,Music,Bass Guitarist
 Flora Keating,Practicalities,Helper
 Floyd Lam,Climbers,Helper
 Floyd Pickering,Scramblers,Helper
@@ -133,18 +135,19 @@ Gareth Lockwood,Practicalities,Helper
 Gemma Beckett,Climbers,Helper
 Gemma Beckett,Tech,Sound
 Gemma Beckett,Tech,Visuals
-Gideon Norwood,Music,Musician
-Gwen Ashby,Music,Lead
-Gwen Ashby,Music,Musician
+Gideon Norwood,Music,Pianist
+Gwen Ashby,Music,Band Lead
+Gwen Ashby,Music,Pianist
 Gwen Calloway,Tech,Sound
 Hamish Marsden,Adventurers,Helper
 Hamish Marsden,Adventurers,Lead
-Hamish Marsden,Music,Musician
+Hamish Marsden,Music,Solo / 2nd Guitar
 Hamish Marsden,Practicalities,Helper
 Hattie Clifton,Welcoming,Welcomer
-Hector Atwood,Music,Musician
+Hector Atwood,Music,Drummer
 Hugo Jarvis,Adventurers,Helper
-Hugo Jarvis,Music,Musician
+Hugo Jarvis,Music,Male Vocalist
+Hugo Jarvis,Music,Solo / 2nd Guitar
 Hugo Varga,Practicalities,Helper
 Hugo Varga,Welcoming,Welcomer
 Ida Bamford,Scramblers,Helper
@@ -152,33 +155,36 @@ Ida Bamford,Scramblers,MJC
 Ida Bamford,Scramblers,Reserve
 Imogen Burrows,Welcoming,Lead
 Imogen Burrows,Welcoming,Welcomer
-Ingrid Lowther,Music,Musician
+Ingrid Lowther,Music,Female Vocalist
 Ingrid Lowther,Pathfinders,Helper
-Ivor Radcliffe,Music,Musician
+Ivor Radcliffe,Music,Bass Guitarist
+Ivor Radcliffe,Music,Solo / 2nd Guitar
 Ivor Radcliffe,Scramblers,Helper
 Ivor Radcliffe,Scramblers,Lead
 Ivor Radcliffe,Scramblers,MJC
 Ivor Radcliffe,Scramblers,Reserve
-Jemima Seddon,Music,Musician
+Jemima Seddon,Music,Female Vocalist
 Jemima Seddon,Scramblers,Helper
 Jemima Seddon,Scramblers,Lead
 Jemima Seddon,Scramblers,MJC
 Jemima Seddon,Scramblers,Reserve
 Jemima Underwood,Adventurers,Helper
 Jemima Underwood,Adventurers,Lead
-Jude Underwood,Music,Musician
+Jude Underwood,Music,Solo / 2nd Guitar
 Jude Underwood,Tech,Visuals
 Juniper Wainwright,Pathfinders,Helper
-Keira Redfern,Music,Musician
+Keira Redfern,Music,Drummer
+Keira Redfern,Music,Female Vocalist
 Keira Redfern,Scramblers,Helper
 Keira Redfern,Scramblers,Reserve
 Keira Redfern,Welcoming,Welcomer
 Kit Bellamy,Welcoming,Welcomer
-Lachlan Hadley,Music,Musician
+Lachlan Hadley,Music,Solo / 2nd Guitar
 Leon Radcliffe,Climbers,Helper
 Leon Radcliffe,Climbers,Lead
-Leon Radcliffe,Music,Musician
-Lottie Maddox,Music,Musician
+Leon Radcliffe,Music,Bass Guitarist
+Leon Radcliffe,Music,Solo / 2nd Guitar
+Lottie Maddox,Music,Female Vocalist
 Lottie Maddox,Scramblers,Helper
 Lottie Maddox,Scramblers,MJC
 Lottie Maddox,Scramblers,Reserve
@@ -200,12 +206,12 @@ Nell Thornbury,Welcoming,Welcomer
 Nico Doherty,Scramblers,Helper
 Nico Doherty,Scramblers,Lead
 Nico Doherty,Scramblers,Reserve
-Nora Atwood,Music,Musician
+Nora Atwood,Music,Female Vocalist
 Olive Yardley,Practicalities,Helper
 Olive Yardley,Welcoming,Welcomer
 Oscar Bramley,Adventurers,Helper
 Oscar Bramley,Adventurers,Lead
-Otto Beckett,Music,Musician
+Otto Beckett,Music,Drummer
 Otto Beckett,Scramblers,Helper
 Otto Beckett,Scramblers,Lead
 Otto Beckett,Scramblers,Reserve
@@ -217,20 +223,21 @@ Percy Underwood,Scramblers,Helper
 Percy Underwood,Scramblers,Lead
 Percy Underwood,Scramblers,Reserve
 Percy Underwood,Tech,Visuals
-Phoebe Harker,Music,Musician
+Phoebe Harker,Music,Female Vocalist
 Phoebe Harker,Practicalities,Helper
 Phoebe Harker,Welcoming,Welcomer
 Quentin Kaur,Explorers,Helper
 Quentin Kaur,Explorers,Lead
 Rafe Goddard,Explorers,Helper
-Rafe Goddard,Music,Lead
-Rafe Goddard,Music,Musician
+Rafe Goddard,Music,Male Vocalist
+Rafe Goddard,Music,Solo / 2nd Guitar
 Rhoda Pemberton,Practicalities,Helper
 Rhoda Pemberton,Scramblers,Helper
 Rhoda Pemberton,Scramblers,Reserve
 Rufus Tremlett,Adventurers,Helper
-Rufus Tremlett,Music,Lead
-Rufus Tremlett,Music,Musician
+Rufus Tremlett,Music,Band Lead
+Rufus Tremlett,Music,Male Vocalist
+Rufus Tremlett,Music,Rhythm Guitarist
 Seren Ingram,Welcoming,Welcomer
 Silas Winslow,Scramblers,Helper
 Silas Winslow,Scramblers,Lead

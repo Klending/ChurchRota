@@ -96,11 +96,14 @@ def solve(
             m.add_fixed(a.person, a.role, a.date)
 
     # Assignment variables, only where the built-in constraints allow them.
+    # Someone pre-filled on a date can only take roles that combine with
+    # every one of their pre-filled roles (COMBINE rows).
     for person in problem.people:
         for d in problem.dates:
-            if m.is_fixed(person, d):
-                continue  # already has their role this week
+            pinned = m.fixed.get((person, d), [])
             for r in problem.roles:
+                if pinned and not all(problem.can_combine(r.key, f) for f in pinned):
+                    continue
                 if all(c.allows(problem, person, r.key, d) for c in constraints):
                     m.add_var(person, r.key, d)
 
@@ -128,7 +131,7 @@ def solve(
 
     penalty_expr = sum(w * v for w, v in m.penalties) if m.penalties else 0
 
-    # Assignments per person per team.
+    # Weeks served per person per team.
     teams = sorted({r.key[0] for r in problem.roles})
     max_load_terms = []
     square_terms = []
@@ -137,8 +140,11 @@ def solve(
         team_max = model.new_int_var(0, len(problem.dates) + len(prefilled), f"maxload[{team}]")
         max_load_terms.append(team_max)
         for person in problem.people:
-            vs = [v for d in problem.dates for v in m.vars_for(person, d, scope)]
-            fixed = sum(m.fixed_count(person, d, scope) for d in problem.dates)
+            vs, fixed = [], 0
+            for d in problem.dates:
+                free, const = m.serving(person, d, scope)
+                vs.extend(free)
+                fixed += const
             if not vs and not fixed:
                 continue
             # count = b_1 + ... + b_ub with b_1 >= b_2 >= ..., so that

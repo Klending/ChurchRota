@@ -16,6 +16,8 @@ It runs in your web browser (a local NiceGUI app) or from the command line, and 
 
 The app reads and writes four CSV files: template, teams, unavailability and rota. Their formats are described in [`example/README.md`](example/README.md), and the `example/` folder contains sample data. All the names in it are made up.
 
+Keep your church's real files in the `data/` folder. Git ignores it, and the installer and source zip builds leave it out, so real names never end up in the repository or in an installer.
+
 ## Installing on Windows
 
 If someone at your church has given you the installer (`ChurchRotaSetup-0.1.0.exe` or similar), you don't need anything else from this page:
@@ -103,6 +105,8 @@ Options:
 | `--output ROTA.csv` | Where to write the rota |
 | `--time-limit SECONDS` | How long the solver may run. Default 60 |
 | `--seed N` | Random seed. Default 0 |
+
+The example template's Music team has band roles (Band Lead, Male and Female Vocalist, Rhythm Guitarist, Bass Guitarist, Drummer, and optionally Pianist and Solo / 2nd Guitar). Its `COMBINE` rows let one person lead, sing and play an instrument in the same week, so the same name can appear in several Music rows of one date. Frequency rules count weeks served, so that counts as one week.
 
 The rota CSV has one row per team, role and slot, and one column per date. Empty cells are slots nobody could fill, and `-` marks a role that isn't needed that week because of the week type. You can open it in any spreadsheet program to edit it.
 
@@ -200,6 +204,7 @@ The page has three tabs, one for each step:
 
 1. **Config**: upload the rota template, or press **New template** to start an empty one. Then edit it:
    - **Teams and roles**: each team is on its own line, with its roles to the right. Click a team or role name to change it. A role needs one person until you press its **+** to give a number; press **+** again to make it a range (for example `4 - 5`: four needed, a fifth optional), or **-** to go back to a single number. Add roles with the **+** after a team's roles and teams with **Add team**; remove them with the cross or bin buttons.
+   - **Roles one person can do in the same week**: normally a person has one role a week. Each pair listed here (for example *Music: Band Lead + Male Vocalist*) may be done by the same person on the same date. A person can do three roles only if all three pairs are listed. Press **Add pair** and choose the two roles; click a pair's cross to remove it. These are the template's `COMBINE` rows.
    - **Special week types**: name each one and choose the teams or roles that aren't needed on it.
    - **Constraints**, grouped as hard and soft: choose the team or role each applies to and its number of weeks, switch it between hard and soft, and set a soft one's weight. Untick a constraint to leave it out without deleting it (it's saved with `enabled` set to `FALSE`). Add constraints with the **Add hard constraint** and **Add soft constraint** menus.
    - Press **Save as CSV** to download the template.
@@ -223,7 +228,7 @@ To load files at start, pass them as for `solve`:
 
 Other options: `--rota PARTIAL.csv` (a starting rota), `--port N` and `--no-browser`.
 
-Changes take effect straight away: the problems found in the template and teams list are listed at the top of their tabs (with the row each will be on in the saved file), and the Rota tab uses the edited versions. Renaming or removing a team or role also renames or removes it in the week types, constraints and teams list. A changed template or teams list is marked "changed, not saved yet" until you save it. Text and number fields take effect when you leave them or press Enter.
+Changes take effect straight away: the problems found in the template and teams list are listed at the top of their tabs (with the row each will be on in the saved file), and the Rota tab uses the edited versions. Renaming or removing a team or role also renames or removes it in the week types, constraints, role pairs and teams list. A changed template or teams list is marked "changed, not saved yet" until you save it. Text and number fields take effect when you leave them or press Enter.
 
 #### Editing the rota
 

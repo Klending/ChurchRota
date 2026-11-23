@@ -5,7 +5,8 @@ checks that need several rows or files, and the warnings:
 
 Errors (the rota can't be built):
   * a ROLE given twice;
-  * a WEEK_TYPE or CONSTRAINT row referring to an unknown team or role;
+  * a WEEK_TYPE, CONSTRAINT or COMBINE row referring to an unknown team or role;
+  * a COMBINE row combining a role with itself;
   * a teams row with an unknown team or role;
   * no DATE rows, or the same DATE twice;
   * a DATE row with a week type the template doesn't define;
@@ -14,6 +15,7 @@ Errors (the rota can't be built):
 Warnings (carry on):
   * the same name/team/role twice in the teams list;
   * a role nobody is eligible for;
+  * the same COMBINE pair twice;
   * the same person with more than one PERSON row (the last one is used);
   * plus the warnings ``Problem`` gives while combining the files: people in
     the unavailability file who aren't on the teams list, links to unknown
@@ -64,6 +66,19 @@ def check_template(template: Template) -> list[Issue]:
         problem = unknown(c.team, c.role)
         if problem:
             issues.append(error(f"{c.rule.value}: {problem}", src, c.line))
+    seen_pairs: dict[frozenset[RoleKey], int | None] = {}
+    for c in template.combine:
+        label = f"COMBINE {c.team} / {c.role} with {c.with_role}"
+        problem = unknown(c.team, c.role) or unknown(c.team, c.with_role)
+        if problem:
+            issues.append(error(f"{label}: {problem}", src, c.line))
+        elif norm(c.role) == norm(c.with_role):
+            issues.append(error(f"{label}: a role can't be combined with itself", src, c.line))
+        elif c.keys in seen_pairs:
+            first = f" (first on row {seen_pairs[c.keys]})" if seen_pairs[c.keys] else ""
+            issues.append(warning(f"{label} is given more than once{first}", src, c.line))
+        else:
+            seen_pairs[c.keys] = c.line
     return issues
 
 

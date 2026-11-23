@@ -11,7 +11,7 @@ from churchrota.problem import Problem
 
 EXAMPLE = Path(__file__).resolve().parent.parent / "example"
 
-TEMPLATE_HEADER = "record_type,team,role,min_people,max_people,week_type,rule,per_weeks,strength,weight,enabled"
+TEMPLATE_HEADER = "record_type,team,role,min_people,max_people,week_type,rule,per_weeks,strength,weight,enabled,with_role"
 UNAVAIL_HEADER = "record_type,date,week_type,name,unavailable_dates,linked_with,link_type"
 
 
@@ -25,6 +25,10 @@ def week_type(name, team="", role=""):
 
 def constraint(rule, strength="HARD", team="", role="", per_weeks="", weight="", enabled=""):
     return f"CONSTRAINT,{team},{role},,,,{rule},{per_weeks},{strength},{weight},{enabled}"
+
+
+def combine(team, role, with_role):
+    return f"COMBINE,{team},{role},,,,,,,,,{with_role}"
 
 
 def date_row(d, week_type=""):

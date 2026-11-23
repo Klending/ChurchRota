@@ -78,12 +78,29 @@ class ConstraintDef:
     line: int | None = field(default=None, compare=False)  # file row, when read from a CSV
 
 
+@dataclass(frozen=True)
+class CombineDef:
+    """A COMBINE row: one person may fill both roles of the team in the same week."""
+
+    team: str
+    role: str
+    with_role: str
+    line: int | None = field(default=None, compare=False)  # file row, when read from a CSV
+
+    @property
+    def keys(self) -> frozenset[RoleKey]:
+        t = norm(self.team)
+        return frozenset({(t, norm(self.role)), (t, norm(self.with_role))})
+
+
 @dataclass
 class Template:
     roles: list[RoleDef]
     # normalised week type name -> (display name, things switched off)
     week_types: dict[str, tuple[str, list[WeekTypeOff]]] = field(default_factory=dict)
     constraints: list[ConstraintDef] = field(default_factory=list)
+    # Pairs of roles one person may fill in the same week (COMBINE rows).
+    combine: list[CombineDef] = field(default_factory=list)
     source: str | None = None  # file it was read from
 
     def team_names(self) -> list[str]:

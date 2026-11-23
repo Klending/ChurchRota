@@ -19,6 +19,7 @@ from typing import Callable, Iterator
 
 from .issues import DataError, Issue, error
 from .models import (
+    CombineDef,
     ConstraintDef,
     LinkType,
     Person,
@@ -214,11 +215,14 @@ def read_template(path: str | Path) -> Template:
                 offs.append(WeekTypeOff(team, _opt(role), line=line))
         elif kind == "CONSTRAINT":
             template.constraints.append(_constraint_row(path, line, row))
+        elif kind == "COMBINE":
+            _need(path, line, row, "team", "role", "with_role", why=" in a COMBINE row")
+            template.combine.append(CombineDef(team, role, row["with_role"], line=line))
         else:
             raise DataError(
                 error(
                     f"unknown record_type {row.get('record_type', '')!r} "
-                    "(expected ROLE, WEEK_TYPE or CONSTRAINT)",
+                    "(expected ROLE, WEEK_TYPE, CONSTRAINT or COMBINE)",
                     path,
                     line,
                 )
@@ -361,7 +365,7 @@ def write_rota(rota: Rota, path: str | Path) -> None:
 
 TEMPLATE_COLUMNS = (
     "record_type", "team", "role", "min_people", "max_people", "week_type",
-    "rule", "per_weeks", "strength", "weight", "enabled",
+    "rule", "per_weeks", "strength", "weight", "enabled", "with_role",
 )
 TEAMS_COLUMNS = ("name", "team", "role")
 UNAVAILABILITY_COLUMNS = (
@@ -372,7 +376,7 @@ UNAVAILABILITY_COLUMNS = (
 def template_rows(template: Template) -> list[list[str]]:
     """The template as CSV rows (header first), in the order ``read_template`` reads them back.
 
-    ROLE rows first, then WEEK_TYPE rows, then CONSTRAINT rows. ``max_people``
+    ROLE rows first, then WEEK_TYPE rows, then CONSTRAINT rows, then COMBINE rows. ``max_people``
     is left empty when it equals ``min_people``; ``weight`` is left empty for
     HARD constraints; ``enabled`` is always written.
     """
@@ -395,6 +399,8 @@ def template_rows(template: Template) -> list[list[str]]:
         rows.append(row(record_type="CONSTRAINT", team=c.team, role=c.role, rule=c.rule.value,
                         per_weeks=c.per_weeks, strength=c.strength.value, weight=c.weight if soft else None,
                         enabled="TRUE" if c.enabled else "FALSE"))
+    for c in template.combine:
+        rows.append(row(record_type="COMBINE", team=c.team, role=c.role, with_role=c.with_role))
     return rows
 
 

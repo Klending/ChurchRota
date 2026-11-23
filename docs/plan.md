@@ -53,7 +53,7 @@ The constraint types and their CSV representation are defined in `example/README
 
 Built-in (always hard, not listed in the template):
 * A person can only serve on a week they are available.
-* A person cannot serve in two roles in a given week.
+* A person cannot serve in two roles in a given week, unless the template's `COMBINE` rows list that pair of roles (stage 9, e.g. band lead with vocals and an instrument). Frequency, consecutive, pairing and fairness count weeks served, not roles.
 * A person can only serve in roles the teams list says they are eligible for.
 * A team or role switched off by a special week type is not filled that week.
 
@@ -82,7 +82,6 @@ The following are known needs from real rotas but will **not** be implemented. D
 * Role-specific clashes between people (e.g. "not on music when their spouse is on PA").
 * A mix of men and women on a team.
 * Teams that rotate as fixed groups (e.g. Practicalities "team 1" to "team 5").
-* Specific instruments within the music team.
 * More than one pairing link per person, or preferences involving several people.
 * Per-person frequency overrides.
 
@@ -103,6 +102,8 @@ The project will be completed in stages, each by a fresh Claude instance. A mode
 7. **Google Form.** Create the unavailability form using the **Google Forms API**, and fetch its responses into the unavailability format. This needs a Google Cloud project and OAuth credentials, set up once by the user; document how. Store the form's ID and related details in a local settings file so the responses can be fetched in a later session, weeks after the form was created.
 8. **Packaging.** A Windows installer (`ChurchRotaSetup.exe`) that installs Church Rota like a normal program: Start menu shortcut, runs in its own window, uninstallable. Built locally on a Windows PC by a build script (no CI, so the church's Google client file, which is bundled into the installer, never leaves the builder's PC). Unsigned. Also a Mac app (`Church Rota.app` in a `.dmg`), built on a Mac by `packaging/mac/build.sh`, signed ad hoc only (no paid Apple account, no notarisation).
    *Done when:* `packaging/windows/build.bat` makes a throwaway build environment, builds the app with PyInstaller, starts the packaged app in a self-test mode (imports everything and solves the example data without opening a window), and compiles `ChurchRotaSetup-<version>.exe` with Inno Setup when it's installed. On a Mac, `packaging/mac/build.sh` does the same, signs the app ad hoc and makes `ChurchRota-<version>-<arch>.dmg` with `hdiutil`. `rota gui` from source works as before, settings go in a per-user folder when installed, all tests pass, and the README tells colleagues how to install, run and uninstall it, and developers how to build it.
+9. **Band roles.** The Music team is rota'd by band role (Band Lead, Male Vocalist, Female Vocalist, Rhythm Guitarist, Bass Guitarist, Drummer; optionally Pianist and Solo / 2nd Guitar). A new template record, `COMBINE`, lists pairs of roles one person may fill in the same week (band lead with a voice and an instrument; a voice with an instrument; never two instruments). Constraints and fairness count weeks served. The GUI edits the pairs. This replaces the earlier out-of-scope item "specific instruments within the music team".
+   *Done when:* the solver and checker allow exactly the listed pairs, a week in several combined roles counts once, the example has a made-up band, the GUI can add and remove pairs, and all tests pass.
 
 ## GUI design
 The GUI will be created using NiceGUI, and visible in the browser using a local server, to enable portability.

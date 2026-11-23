@@ -2,8 +2,8 @@
 # Zips the project into dist/ChurchRota-source.zip, to copy to a Mac and build there
 # with packaging/mac/build.sh. Runs on Linux, WSL or a Mac.
 #
-# Left out: .git, .venv, .uv, build, dist, caches, your own rotas and data (/*.csv,
-# mytest, the legacy example/MasterRota*.csv) and your Google sign-in (.rota_settings.json).
+# Left out: .git, .venv, .uv, build, dist, caches, your own rotas and data (data/,
+# /*.csv, mytest, the legacy example/MasterRota*.csv) and your Google sign-in (.rota_settings.json).
 # Included: the church's Google client file (google_client.json or client_secret_*.json),
 # because the Mac app bundles it. So keep the zip within your church.
 set -euo pipefail
@@ -22,7 +22,7 @@ fi
 list_files() {
     find . \
         \( -path ./.git -o -path ./.venv -o -path ./.uv -o -path ./build -o -path ./dist \
-           -o -path ./mytest -o -name __pycache__ -o -name .pytest_cache -o -name '*.egg-info' \
+           -o -path ./mytest -o -path ./data -o -name __pycache__ -o -name .pytest_cache -o -name '*.egg-info' \
            -o -name .DS_Store \) -prune \
         -o -type f \
         ! -path './.rota_settings.json*' \

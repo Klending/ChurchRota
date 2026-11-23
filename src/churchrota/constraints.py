@@ -7,7 +7,12 @@ Each constraint knows how to
 
 Keeping both next to each other means the solver optimises exactly what the
 checker reports. Built-in constraints (availability, eligibility, one role per
-week, week types) are always hard. Configurable ones come from the template's
+week unless the template's COMBINE rows allow the pair, week types) are always
+hard.
+
+Frequency, consecutive-week, pairing and fairness rules count *weeks served*,
+not cells: someone who leads, sings and plays guitar on one date has served
+once that week. Configurable ones come from the template's
 CONSTRAINT rows and can be hard or soft.
 """
 
@@ -88,8 +93,9 @@ class ModelContext:
     ``fixed``. They count towards every constraint, but may already break hard
     ones. Hard constraints therefore only limit the free variables, by as much
     as the pre-fills leave room for (``at_most``), so the model is never made
-    infeasible by a pre-fill. Someone with a pre-filled cell on a date gets no
-    variables that date, since they already have their one role for the week.
+    infeasible by a pre-fill. Someone with pre-filled cells on a date gets
+    variables that date only for roles the template lets them combine with
+    every pre-filled one.
     """
 
     def __init__(self, problem: Problem, model: cp_model.CpModel):
@@ -100,6 +106,7 @@ class ModelContext:
         # Pre-filled roles of people on the teams list (a role twice if pre-filled twice).
         self.fixed: dict[tuple[str, date], list[RoleKey]] = defaultdict(list)
         self.penalties: list[tuple[int, cp_model.IntVar]] = []  # (weight, variable)
+        self._serves: dict[tuple[str, date, "Scope | None"], cp_model.IntVar] = {}
 
     def add_var(self, person: str, role: RoleKey, d: date) -> None:
         v = self.model.new_bool_var(f"x[{person}|{role[0]}|{role[1]}|{d}]")
@@ -127,12 +134,26 @@ class ModelContext:
     ) -> tuple[list[cp_model.IntVar], int]:
         """Whether the person serves in scope on the date, as (free variables, constant).
 
-        The constant is 1 if a pre-filled cell is in scope (and then there
-        are no free variables that date), otherwise 0. The sum is 0 or 1.
+        The constant is 1 if a pre-filled cell is in scope (and then the free
+        list is empty), otherwise 0. The sum is 0 or 1: when the person could
+        fill several roles in scope together (COMBINE pairs), the free list is
+        a single variable that is 1 if any of them is.
         """
         if self.fixed_count(person, d, scope):
             return [], 1
-        return self.vars_for(person, d, scope), 0
+        items = [(r, v) for r, v in self.by_person_date.get((person, d), []) if scope is None or scope.matches(r)]
+        free = [v for _, v in items]
+        combinable = any(
+            self.problem.can_combine(a, b) for i, (a, _) in enumerate(items) for b, _ in items[i + 1 :]
+        )
+        if not combinable:
+            return free, 0  # OneRolePerWeek keeps their sum at most 1
+        key = (person, d, scope)
+        if key not in self._serves:
+            y = self.model.new_bool_var(f"serves[{person}|{d}|{scope}]")
+            self.model.add_max_equality(y, free)
+            self._serves[key] = y
+        return [self._serves[key]], 0
 
     def at_most(self, free: list[cp_model.IntVar], const: int, limit: int) -> None:
         """Hard ``sum(free) + const <= limit``, relaxed so pre-fills can't make it infeasible.
@@ -286,20 +307,38 @@ class WeekTypeRule(Constraint):
 
 @dataclass
 class OneRolePerWeek(Constraint):
+    """One role per week, except pairs of roles the template's COMBINE rows allow."""
+
     description: str = "At most one role per week"
 
     def reason(self, v, problem, name):
         return "already allocated this week"
 
     def add_to_model(self, m):
+        # Variables of someone with a pre-fill that date only exist for roles
+        # that combine with it (see the solver), so only free pairs matter.
         for (person, d), items in m.by_person_date.items():
-            if len(items) > 1 or m.is_fixed(person, d):
-                m.at_most([v for _, v in items], m.fixed_count(person, d), 1)
+            if len(items) < 2:
+                continue
+            clashes = [
+                (va, vb)
+                for i, (a, va) in enumerate(items)
+                for b, vb in items[i + 1 :]
+                if not m.problem.can_combine(a, b)
+            ]
+            if len(clashes) == len(items) * (len(items) - 1) // 2:
+                m.model.add(sum(v for _, v in items) <= 1)  # nothing combines
+            else:
+                for va, vb in clashes:
+                    m.model.add(va + vb <= 1)
 
     def check(self, ctx):
         out = []
         for (person, d), items in sorted(ctx.by_person_date.items(), key=lambda kv: (kv[0][1], kv[0][0])):
-            if len(items) > 1:
+            clash = any(
+                not ctx.problem.can_combine(a.role, b.role) for i, a in enumerate(items) for b in items[i + 1 :]
+            )
+            if clash:
                 roles = ", ".join(_role_label(ctx.problem, a.role) for a in items)
                 out.append(Violation(self, f"{items[0].name} has {len(items)} roles on {d}: {roles}", (items[0].name,), (d,)))
         return out
@@ -312,7 +351,7 @@ class OneRolePerWeek(Constraint):
 
 @dataclass
 class Frequency(Constraint):
-    """At most ceil(W / per_weeks) assignments in scope, W = dates the scope is needed."""
+    """At most ceil(W / per_weeks) weeks served in scope, W = dates the scope is needed."""
 
     scope: Scope = field(default_factory=Scope)
     per_weeks: int = 1
@@ -328,10 +367,10 @@ class Frequency(Constraint):
         return f"already at maximum{where} this term (max {self.limit})"
 
     def check(self, ctx):
-        counts: dict[str, list[date]] = defaultdict(list)
+        counts: dict[str, set[date]] = defaultdict(set)
         for a in ctx.assignments:
             if self.scope.matches(a.role):
-                counts[a.person].append(a.date)
+                counts[a.person].add(a.date)
         out = []
         for person in sorted(counts):
             dates = counts[person]
@@ -344,7 +383,7 @@ class Frequency(Constraint):
                         f"{name} serves {len(dates)} times on {self.scope.describe(ctx.problem)} "
                         f"(limit {self.limit})",
                         (name,),
-                        tuple(sorted(set(dates))),
+                        tuple(sorted(dates)),
                         self._penalty(excess),
                     )
                 )
@@ -352,8 +391,11 @@ class Frequency(Constraint):
 
     def add_to_model(self, m):
         for person in m.problem.people:
-            terms = [v for d in m.problem.dates for v in m.vars_for(person, d, self.scope)]
-            fixed = sum(m.fixed_count(person, d, self.scope) for d in m.problem.dates)
+            terms, fixed = [], 0
+            for d in m.problem.dates:
+                free, const = m.serving(person, d, self.scope)
+                terms.extend(free)
+                fixed += const
             if len(terms) + fixed <= self.limit:
                 continue
             if self.hard:

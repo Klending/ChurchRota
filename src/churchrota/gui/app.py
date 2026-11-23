@@ -142,6 +142,7 @@ class RotaApp:
             with ui.tab_panel("config").classes("q-gutter-y-md"):
                 self.config_status()
                 self.roles_editor()
+                self.combine_editor()
                 self.week_types_editor()
                 self.constraints_editor()
             with ui.tab_panel("teams").classes("q-gutter-y-sm"):
@@ -156,7 +157,7 @@ class RotaApp:
 
     def refresh_all(self) -> None:
         self.count_open.clear()
-        for section in (self.config_status, self.roles_editor, self.week_types_editor, self.constraints_editor,
+        for section in (self.config_status, self.roles_editor, self.week_types_editor, self.constraints_editor, self.combine_editor,
                         self.teams_status, self.people_tools, self.people_list):
             section.refresh()
         self.rota_inputs.refresh()
@@ -335,7 +336,7 @@ class RotaApp:
 
     def editors(self, kind: str) -> tuple:
         if kind == TEMPLATE:
-            return (self.roles_editor, self.week_types_editor, self.constraints_editor,
+            return (self.roles_editor, self.week_types_editor, self.constraints_editor, self.combine_editor,
                     self.people_tools, self.people_list)
         return (self.people_tools, self.people_list)
 
@@ -381,7 +382,7 @@ class RotaApp:
             name = ui.input(value=team).props("dense outlined").classes("w-40 font-bold").mark(f"team:{k}")
             self.commit_on_blur(name, team, lambda new: self.edit_template(
                 *editing.rename_team(s.template, s.teams, current(), new),
-                self.week_types_editor, self.constraints_editor, self.people_tools, self.people_list))
+                self.week_types_editor, self.constraints_editor, self.combine_editor, self.people_tools, self.people_list))
             for i, r in enumerate(s.template.roles):
                 if r.key[0] == norm(team):
                     self.role_box(i, r)
@@ -409,7 +410,7 @@ class RotaApp:
             name = ui.input(value=r.role).props("dense borderless").classes("w-28").mark(f"role:{i}")
             self.commit_on_blur(name, r.role, lambda new: self.edit_template(
                 *editing.rename_role(s.template, s.teams, i, new),
-                self.week_types_editor, self.constraints_editor, self.people_tools, self.people_list))
+                self.week_types_editor, self.constraints_editor, self.combine_editor, self.people_tools, self.people_list))
 
             def count(lo, hi) -> None:
                 self.edit_template(editing.set_role_count(s.template, i, lo, hi), None, self.roles_editor)
@@ -456,6 +457,41 @@ class RotaApp:
                     remove()
             ui.button(icon="close", on_click=ask).props("flat dense round size=sm color=grey-7").tooltip(
                 "Remove this role").mark(f"remove-role:{i}")
+
+    @ui.refreshable_method
+    def combine_editor(self) -> None:
+        """The template's COMBINE pairs: roles one person can do in the same week."""
+        s, t = self.s, self.s.template
+        if t is None:
+            return
+        with ui.card().classes("w-full"):
+            ui.label("Roles one person can do in the same week").classes("text-h6")
+            ui.label("Normally a person has one role a week. Each pair here may be done by the same person "
+                     "on the same date (e.g. Band Lead with Male Vocalist). Someone can do three roles only "
+                     "if all three pairs are listed.").classes("text-caption text-grey-7")
+            with ui.row().classes("items-center gap-1"):
+                if not t.combine:
+                    ui.label("None: everyone does one role a week.").classes("text-grey-7")
+                for i, c in enumerate(t.combine):
+                    ui.chip(f"{c.team}: {c.role} + {c.with_role}", removable=True, color="grey-3",
+                            on_value_change=lambda e, i=i: self.edit_template(
+                                editing.remove_combine(s.template, i), None, self.combine_editor)).mark(f"combine:{i}")
+
+            def first(value: str) -> None:
+                r = s.template.roles[int(value)]
+                others = {str(n): o.role for n, o in enumerate(s.template.roles)
+                          if o.key[0] == r.key[0] and o.key != r.key
+                          and not any(c.keys == frozenset((r.key, o.key)) for c in s.template.combine)}
+                if not others:
+                    self.notify(f"{r.role} can already be combined with every other {r.team} role.", "warning")
+                    return
+                self.pick(f"{r.label} can be done in the same week as", others, lambda v: self.edit_template(
+                    editing.add_combine(s.template, r.team, r.role, s.template.roles[int(v)].role), None,
+                    self.combine_editor))
+
+            ui.button("Add pair", icon="add", on_click=lambda: self.pick(
+                "Role", {str(n): r.label for n, r in enumerate(s.template.roles)}, first, "Next")).props(
+                "flat").mark("add-combine")
 
     @ui.refreshable_method
     def week_types_editor(self) -> None:
@@ -510,7 +546,7 @@ class RotaApp:
         with ui.card().classes("w-full"):
             ui.label("Constraints").classes("text-h6")
             ui.label("Always applied: people only serve when available, only in roles they're on the teams "
-                     "list for, in at most one role a week, and never in a role switched off that week. "
+                     "list for, in at most one role a week (except the pairs above), and never in a role switched off that week. "
                      "Untick a constraint to leave it out without deleting it.").classes("text-caption text-grey-7")
             for heading, strength in (("Hard (never broken by the solver)", Strength.HARD),
                                       ("Soft (avoided where possible; a higher weight matters more)", Strength.SOFT)):

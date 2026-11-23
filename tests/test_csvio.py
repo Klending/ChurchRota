@@ -10,7 +10,7 @@ from conftest import EXAMPLE, TEMPLATE_HEADER
 
 def test_example_template():
     t = read_template(EXAMPLE / "template.csv")
-    assert len(t.roles) == 19
+    assert len(t.roles) == 25
     assert t.team_names()[:3] == ["Tech", "Music", "Scramblers"]
     welcomer = next(r for r in t.roles if r.label == "Welcoming / Welcomer")
     assert (welcomer.min_people, welcomer.max_people) == (5, 6)
@@ -22,10 +22,10 @@ def test_example_template():
     assert {o.team for o in offs} == {"Climbers", "Adventurers", "Explorers", "Pathfinders"}
     assert all(o.role is None for o in offs)
 
-    assert len(t.constraints) == 17
+    assert len(t.constraints) == 24
     rules = [c.rule for c in t.constraints]
-    assert rules.count(Rule.TEAM_FREQUENCY) == 9
-    assert rules.count(Rule.ROLE_FREQUENCY) == 5
+    assert rules.count(Rule.TEAM_FREQUENCY) == 8
+    assert rules.count(Rule.ROLE_FREQUENCY) == 13
     pairing = next(c for c in t.constraints if c.rule is Rule.PAIRING)
     assert (pairing.strength, pairing.weight, pairing.enabled) == (Strength.SOFT, 10, True)
     total = next(c for c in t.constraints if c.rule is Rule.TOTAL_FREQUENCY)
