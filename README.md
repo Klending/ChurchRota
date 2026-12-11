@@ -10,7 +10,9 @@ A tool for building Sunday rotas for a church. It handles:
 
 It runs in your web browser (a local NiceGUI app) or from the command line, and on Windows and Mac it can also be installed as an ordinary program with its own window (see [Installing on Windows](#installing-on-windows) and [Installing on Mac](#installing-on-mac)). See [`docs/plan.md`](docs/plan.md) for the full plan and project stages.
 
-> **Status:** early development. The command line works: `rota solve` (including starting from a partially filled rota) and `rota check`, with all input files validated. The GUI (`rota gui`) creates, edits and saves the template and teams list, loads the unavailability data, generates the rota and saves it. Editing the rota itself in the GUI is still to come.
+Each church needs its own [Google Form setup](#google-form-setup) - this will create a file which is unique to your organisation, and needs to be included in the build. So if this is the first time your church is using this, you'll need to do that and build it to create the installers. Once you've done that you can share the installers with anyone in your church. Unfortunately you'll need a windows pc to make the windows installer and a mac pc to make the mac one, but it only needs doing once. The reason I haven't made one per program, which would mean I could build it once and you could download the installer, is that Google requires it to be linked to an organisation, with a website and a privacy policy. I don't want to make a website and policy etc to maintain. So this way it sits under your organisation's policies.
+
+> **Status:** early development. The command line works: `rota solve` (including starting from a partially filled rota) and `rota check`, with all input files validated. The GUI (`rota gui`) creates, edits and saves the template and teams list, loads the unavailability data, generates the rota and saves it.
 
 ## Data files
 
