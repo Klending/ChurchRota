@@ -376,3 +376,111 @@ def test_rota_tab_creates_form_and_gets_data(tmp_path):
         assert list(session.unavailability.responses) == [first_name.casefold()]
 
     run_page(session, g, script)
+
+
+# ----- a form someone else made (stage 11) -----
+
+
+def google_form(titles: dict[str, str] | None = None) -> dict:
+    """What forms.get returns for a form Church Rota made (with ``titles`` changed by QUESTIONS key)."""
+    items = []
+    for i, (key, item) in enumerate(zip(gform.QUESTIONS, form_items(DATES, ["Amy Birch"]))):
+        item = json.loads(json.dumps(item))
+        item["itemId"] = f"i{i}"
+        item["questionItem"]["question"]["questionId"] = QIDS[key]
+        item["title"] = (titles or {}).get(key, item["title"])
+        items.append(item)
+    items.insert(2, {"itemId": "text", "title": "Thanks!", "textItem": {}})  # not a question
+    return {"formId": "SHARED", "info": {"title": "Spring rota", "documentTitle": "Spring rota"},
+            "responderUri": "https://docs.google.com/forms/d/e/S/viewform", "items": items}
+
+
+def test_parse_date_label():
+    assert all(gform.parse_date_label(date_label(d)) == d for d in DATES)
+    assert gform.parse_date_label("Sunday 4 Octember 2026") is None
+    assert gform.parse_date_label("") is None
+
+
+def test_form_info_from_a_church_rota_form():
+    form = gform.form_info_from_form(google_form())
+    assert (form.form_id, form.title, form.responder_uri) == ("SHARED", "Spring rota",
+                                                             "https://docs.google.com/forms/d/e/S/viewform")
+    assert form.dates == DATES and form.questions == QIDS and form.created == ""
+
+
+def test_form_info_falls_back_to_question_order_when_titles_were_edited():
+    edited = google_form({"name": "Name", "unavailable": "When are you away?", "partner": "Partner"})
+    assert gform.form_info_from_form(edited).questions == QIDS
+    # Titles that still match are used even if others changed.
+    assert gform.form_info_from_form(google_form({"partner": "Partner"})).questions == {
+        k: v for k, v in QIDS.items() if k != "partner"}
+
+
+def test_form_info_refuses_a_form_church_rota_didnt_make():
+    other = {"formId": "X", "info": {"title": "Quiz"}, "items": [
+        {"title": "Favourite colour", "questionItem": {"question": {"questionId": "a", "textQuestion": {}}}}]}
+    with pytest.raises(GoogleError, match="doesn't look like one Church Rota made"):
+        gform.form_info_from_form(other)
+    no_dates = google_form()
+    no_dates["items"][3]["questionItem"]["question"]["choiceQuestion"]["options"] = [{"value": "Easter"}]
+    with pytest.raises(GoogleError, match="doesn't look like"):
+        gform.form_info_from_form(no_dates)
+
+
+class FakeSharedForms(FakeForms):
+    def __init__(self, form=None, error=None, pages=()):
+        super().__init__(pages)
+        self.form, self.error = form, error
+
+    def get(self, formId):
+        self.calls.append(("get", formId))
+        if self.error:
+            raise self.error
+        return FakeRequest(self.form)
+
+
+def shared(tmp_path, service, picked=("SHARED",)) -> tuple[GoogleForms, list]:
+    asked = []
+    (tmp_path / "google_client.json").write_text("{}")
+    g = signed_in(tmp_path, service)
+    g.picker = lambda path, mime: asked.append(mime) or list(picked)
+    return g, asked
+
+
+def test_use_shared_form_picks_reads_and_remembers_the_form(tmp_path):
+    service = FakeSharedForms(google_form(), pages=[{"responses": [
+        response("2026-09-02T10:00:00Z", name="Amy Birch", unavailable=[date_label(DATES[1])])]}])
+    g, asked = shared(tmp_path, service)
+    form = g.use_shared_form()
+    assert asked == [gform.FORM_MIME] and ("get", "SHARED") in service.calls
+    assert GoogleForms(folder=tmp_path).form == form
+    data, n = g.fetch_unavailability(["Amy Birch"])
+    assert n == 1 and data.responses["amy birch"].unavailable == {DATES[1]}
+
+
+def test_use_shared_form_explains_a_form_it_cant_open(tmp_path):
+    class HttpError(Exception):
+        resp = type("Resp", (), {"status": 403})()
+
+    g, _ = shared(tmp_path, FakeSharedForms(error=HttpError("The caller does not have permission")))
+    g.settings.set_form(form_info())
+    with pytest.raises(GoogleError) as err:
+        g.use_shared_form()
+    assert str(err.value) == gform.NO_FORM_ACCESS
+    assert g.form == form_info()  # the old form is kept
+
+
+def test_rota_tab_uses_a_shared_form_after_asking(tmp_path):
+    session = Session()
+    g, _ = shared(tmp_path, FakeSharedForms(google_form()))
+    g.settings.set_form(form_info())
+
+    async def script(user):
+        await user.should_see("Form: Autumn")
+        user.find(marker="shared-form").click()
+        await user.should_see("Use another form?")
+        user.find(marker="confirm").click()
+        await user.should_see("Form: Spring rota", retries=100)
+        assert g.form.form_id == "SHARED"
+
+    run_page(session, g, script)

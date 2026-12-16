@@ -43,6 +43,8 @@ REMOVE_ACCESS = ("If that doesn't help, remove Church Rota at https://myaccount.
                  "again.")
 NO_SHEET_ACCESS = ("Church Rota can't open that spreadsheet. It may have been deleted, or you may be signed in to a "
                    "different Google account. Choose it again in Google Drive, or export to a new spreadsheet.")
+NO_FORM_ACCESS = ("Church Rota can't open that form. Ask whoever made it to add you as a collaborator (in Google "
+                  "Forms: the three dots, then Add collaborators), then choose it again.")
 SETTINGS_NAME = ".rota_settings.json"
 CLIENT_NAME = "google_client.json"
 
@@ -217,6 +219,43 @@ def fetch_responses(service, form_id: str) -> list[dict]:
             return responses
 
 
+def parse_date_label(label: str) -> date | None:
+    """The date in a form label like 'Sunday 4 October 2026' (``date_label``'s inverse), or None."""
+    try:
+        return datetime.strptime(" ".join(label.split()[1:]), "%d %B %Y").date()
+    except ValueError:
+        return None
+
+
+def form_info_from_form(form: dict) -> FormInfo:
+    """A Church Rota form's details, worked out from Google's copy of it (``forms.get``).
+
+    For a form someone else made, whose details aren't in this app's settings. Questions are matched
+    by their titles as Church Rota writes them, or else by their order; the dates come from the
+    Sundays question's choices. Raises ``GoogleError`` if it doesn't look like a Church Rota form.
+    """
+    questions = []  # (title, question ID, choice options or None), in form order
+    for item in form.get("items", []):
+        q = item.get("questionItem", {}).get("question", {})
+        if q.get("questionId"):
+            options = q.get("choiceQuestion", {}).get("options")
+            questions.append((norm(item.get("title", "")),
+                              q["questionId"], [o.get("value", "") for o in options] if options is not None else None))
+    titles = {norm(item["title"]): key for key, item in zip(QUESTIONS, form_items([date.today()], []))}
+    found = {titles[t]: (qid, options) for t, qid, options in questions if t in titles}
+    if not {"name", "unavailable"} <= found.keys() and len(questions) == len(QUESTIONS):
+        found = {key: (qid, options) for key, (_, qid, options) in zip(QUESTIONS, questions)}
+    dates = sorted({d for d in map(parse_date_label, (found.get("unavailable", (None, None))[1] or [])) if d})
+    if "name" not in found or not dates:
+        raise GoogleError("That form doesn't look like one Church Rota made: it needs the questions \"Your name\" "
+                          "and \"Which Sundays can't you serve?\" with dates such as \"Sunday 4 October 2026\".")
+    form_id = form["formId"]
+    info = form.get("info", {})
+    return FormInfo(form_id=form_id, title=info.get("title") or info.get("documentTitle") or "Unavailability form",
+                    responder_uri=form.get("responderUri") or f"https://docs.google.com/forms/d/{form_id}/viewform",
+                    dates=dates, questions={key: qid for key, (qid, _) in found.items()})
+
+
 # ----- turning responses into unavailability data -----
 
 
@@ -385,12 +424,13 @@ def _build_service(credentials):
     return build("forms", "v1", credentials=credentials, cache_discovery=False)
 
 
-PICKER_DONE = "Spreadsheet chosen. You can close this tab and go back to Church Rota."
-PICKER_CANCELLED = "No spreadsheet was chosen. You can close this tab and go back to Church Rota."
+PICKER_DONE = "Done. You can close this tab and go back to Church Rota."
+PICKER_CANCELLED = "Nothing was chosen. You can close this tab and go back to Church Rota."
 SPREADSHEET_MIME = "application/vnd.google-apps.spreadsheet"
+FORM_MIME = "application/vnd.google-apps.form"
 
 
-def picker_reply(query: str, state: str) -> list[str]:
+def picker_reply(query: str, state: str, what: str = "spreadsheet") -> list[str]:
     """The file IDs in the picker's redirect (its query string). Raises ``GoogleError`` if none were chosen."""
     from urllib.parse import parse_qs
 
@@ -398,16 +438,19 @@ def picker_reply(query: str, state: str) -> list[str]:
     if q.get("state") != state:
         raise GoogleError("Google's reply didn't match the request, so it was ignored. Try again.")
     if "error" in q:
-        raise GoogleError("No spreadsheet was chosen." if q["error"] == "access_denied"
+        raise GoogleError(f"No {what} was chosen." if q["error"] == "access_denied"
                           else f"Google's file picker returned an error: {q['error']}")
     picked = [i for i in q.get("picked_file_ids", "").split(",") if i]
     if not picked:
-        raise GoogleError("No spreadsheet was chosen.")
+        raise GoogleError(f"No {what} was chosen.")
     return picked
 
 
-def run_picker(client_file: Path, timeout: float = 300, open_browser: Callable[[str], Any] | None = None) -> list[str]:
+def run_picker(client_file: Path, mimetypes: str = SPREADSHEET_MIME, timeout: float = 300,
+               open_browser: Callable[[str], Any] | None = None) -> list[str]:
     """Open Google's file picker (for desktop apps) in the user's browser and return the chosen file IDs.
+
+    ``mimetypes`` (comma-separated) limits what it shows: spreadsheets by default, or ``FORM_MIME``.
 
     It's an OAuth request with only the ``drive.file`` scope plus ``trigger_onepick``. Picking a
     file gives this app access to it, which the saved sign-in can then use, so the token this flow
@@ -450,14 +493,14 @@ def run_picker(client_file: Path, timeout: float = 300, open_browser: Callable[[
         flow = Flow.from_client_secrets_file(str(client_file), [DRIVE_SCOPE], redirect_uri=redirect)
         state = secrets.token_urlsafe(16)
         url, _ = flow.authorization_url(state=state, access_type="offline", prompt="consent",
-                                        trigger_onepick="true", mimetypes=SPREADSHEET_MIME)
+                                        trigger_onepick="true", mimetypes=mimetypes)
         (open_browser or webbrowser.open)(url)
         if not done.wait(timeout):
             raise GoogleError("Google's file picker wasn't finished in time. Try again.")
     finally:
         server.shutdown()
         server.server_close()
-    picked = picker_reply(reply["query"], state)
+    picked = picker_reply(reply["query"], state, "form" if mimetypes == FORM_MIME else "spreadsheet")
     code = parse_qs(reply["query"]).get("code", [""])[0]
     if code:
         try:
@@ -485,7 +528,7 @@ class GoogleForms:
     folder: Path | None = None
     service_factory: Callable[[Any], Any] = _build_service
     sheets_factory: Callable[[Any], Any] = _build_sheets
-    picker: Callable[[Path], list[str]] = run_picker
+    picker: Callable[[Path, str], list[str]] = run_picker
     client_folders: list[Path] | None = None
 
     def __post_init__(self) -> None:
@@ -548,11 +591,14 @@ class GoogleForms:
         creds = Credentials.from_authorized_user_info(self.settings.token, SCOPES)
         return (factory or self.service_factory)(creds)
 
-    def _call(self, action: Callable[[Any], Any], sheets: bool = False):
+    def _call(self, action: Callable[[Any], Any], sheets: bool = False, no_access: str | None = None):
         """Run ``action(service)``, turning Google's errors into ``GoogleError``.
 
-        ``sheets`` picks the Sheets API service instead of the Forms one.
+        ``sheets`` picks the Sheets API service instead of the Forms one. ``no_access`` is the
+        message for a 403 or 404 (Google's answer for a file the app can't open).
         """
+        if sheets and no_access is None:
+            no_access = NO_SHEET_ACCESS
         service = self._service(self.sheets_factory if sheets else None)
         try:
             return action(service)
@@ -572,8 +618,8 @@ class GoogleForms:
             if sheets and ("SERVICE_DISABLED" in text or "has not been used in project" in text):
                 raise GoogleError("The Google Sheets API isn't switched on for this app's Google Cloud project. "
                                   "Turn it on (see 'Google Form setup' in README.md) and try again.") from e
-            if sheets and getattr(getattr(e, "resp", None), "status", None) in (403, 404):
-                raise GoogleError(NO_SHEET_ACCESS) from e
+            if no_access and getattr(getattr(e, "resp", None), "status", None) in (403, 404):
+                raise GoogleError(no_access) from e
             raise GoogleError(f"Google returned an error: {text}") from e
 
     def create_form(self, title: str, dates: list[date], names: list[str]) -> FormInfo:
@@ -581,6 +627,22 @@ class GoogleForms:
         if not dates:
             raise GoogleError("Choose at least one rota date for the form.")
         form = self._call(lambda service: create_form(service, title, dates, names))
+        self.settings.set_form(form)
+        return form
+
+    def use_shared_form(self) -> FormInfo:
+        """Let the user choose a Church Rota form in Google's file picker, for example one a colleague
+        made and shared with them (blocks). It's remembered in place of any earlier form."""
+        if not self.signed_in:
+            raise GoogleError("Sign in with Google first.")
+        try:
+            picked = self.picker(self.client_file(), FORM_MIME)
+        except GoogleError:
+            raise
+        except Exception as e:  # noqa: BLE001 - network errors and the like
+            raise GoogleError(f"Google's file picker didn't work: {e}") from e
+        got = self._call(lambda service: service.forms().get(formId=picked[0]).execute(), no_access=NO_FORM_ACCESS)
+        form = form_info_from_form(got)
         self.settings.set_form(form)
         return form
 
@@ -613,7 +675,7 @@ class GoogleForms:
         if not self.signed_in:
             raise GoogleError("Sign in with Google first.")
         try:
-            picked = self.picker(self.client_file())
+            picked = self.picker(self.client_file(), SPREADSHEET_MIME)
         except GoogleError:
             raise
         except Exception as e:  # noqa: BLE001 - network errors and the like

@@ -212,7 +212,7 @@ def test_export_to_an_existing_spreadsheet_keeps_other_terms_and_replaces_this_o
 def signed_in(tmp_path, service, picked=("PICKED",)) -> GoogleForms:
     client_file(tmp_path)
     g = GoogleForms(folder=tmp_path, service_factory=lambda creds: None, sheets_factory=lambda creds: service,
-                    picker=lambda path: list(picked))
+                    picker=lambda path, mime: list(picked))
     g.settings.set_login({"refresh_token": "r", "client_id": "c", "client_secret": "s",
                           "token_uri": "https://oauth2.googleapis.com/token"}, "me@example.com")
     return g

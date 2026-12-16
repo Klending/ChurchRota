@@ -257,6 +257,14 @@ This needs the one-off [Google Form setup](#google-form-setup) below.
 
 Pressing **Create unavailability form** again replaces the remembered form with a new one (after asking). The old form stays in your Google Drive, but the app can't fetch its answers any more.
 
+**Getting the answers from a form someone else made.** One person can make the form and another fetch its answers, each with their own copy of the app:
+
+1. Whoever made the form opens it in Google Forms, presses the three dots, then **Add collaborators**, and adds the other person's Google account as an editor. Sending them the link for filling in the form isn't enough: Google only shows the answers to the form's owner and editors.
+2. The other person signs in with Google in their copy of the app, presses **Use a form shared with me…** and chooses the form in Google's file picker, which opens in the browser (this needs the Google Picker API, setup step 2).
+3. The app reads the form's dates and questions from Google and remembers it. From then on, **Get unavailability data** works as usual. Choosing a form replaces any form the app remembered, after asking.
+
+It only works with forms made by Church Rota. If someone renamed the questions in Google Forms, the app goes by their order instead.
+
 The sign-in and the form's details are kept in `.rota_settings.json` in the app folder (in the installed Windows app: `%APPDATA%\ChurchRota\.rota_settings.json`). It holds your Google sign-in, so don't share it; git ignores it. Delete it to start afresh.
 
 #### Exporting to Google Sheets
@@ -278,7 +286,7 @@ The app can only open spreadsheets it created or that you chose in the file pick
 Creating the form uses the Google Forms API, and exporting the rota uses the Google Sheets API. Each church that uses the app registers its own copy with Google, once, and keeps the resulting client file to itself: it isn't part of this repository. It's free and takes about 15 minutes. You need a Google account (an ordinary Gmail account is fine) and two web pages your church already has: a home page and a privacy policy.
 
 1. Go to the [Google Cloud console](https://console.cloud.google.com/) and create a project (for example "Church Rota").
-2. Under **APIs & Services > Library**, find **Google Forms API** and press **Enable**. Do the same for **Google Sheets API** and **Google Picker API** (for exporting the rota).
+2. Under **APIs & Services > Library**, find **Google Forms API** and press **Enable**. Do the same for **Google Sheets API** (for exporting the rota) and **Google Picker API** (for choosing a spreadsheet, or a form someone else made).
 3. Under **APIs & Services > OAuth consent screen** (called **Google Auth Platform** in newer consoles):
    - **Branding:** enter the app name (for example "Church Rota"), a support email, your church's home page as the **application home page**, and your church's privacy policy as the **privacy policy link**. The policy only needs to cover collecting people's unavailability to make the rota, which most church policies already do. **Don't upload a logo**: a logo makes Google ask you to verify the app.
    - **Audience:** choose **External**. (**Internal** is only offered if your church uses Google Workspace, and then only accounts in your church's domain can sign in.)

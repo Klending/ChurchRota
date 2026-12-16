@@ -747,6 +747,9 @@ class RotaApp:
             with ui.row().classes("items-center gap-4"):
                 ui.button("Create unavailability form", icon="assignment", on_click=self.ask_create_form
                           ).props("outline").mark("create-form")
+                ui.button("Use a form shared with me…", icon="group", on_click=self.ask_shared_form
+                          ).props("outline").tooltip("Get the answers from a form someone else made with Church "
+                                                     "Rota and added you to as a collaborator").mark("shared-form")
                 self.uploader(UNAVAILABILITY)
             self.google_panel()
             self.loaded_line(UNAVAILABILITY)
@@ -869,6 +872,36 @@ class RotaApp:
             self.confirm(f"Start a new form? The app will forget \"{form.title}\" (it stays in your Google "
                          "Drive, but its answers can't be fetched from here any more).", self.form_dialog,
                          "Start new form")
+
+    def ask_shared_form(self) -> None:
+        if self.google_busy:
+            return
+        if not self.g.signed_in:
+            self.notify("Sign in with Google first (the button below).", "warning")
+            return
+        form = self.g.form
+        if form is None:
+            background_tasks.create(self.on_shared_form())
+        else:
+            self.confirm(f"Use another form? The app will forget \"{form.title}\" (it stays in Google Drive, but its "
+                         "answers can't be fetched from here any more).", self.on_shared_form, "Choose form")
+
+    async def on_shared_form(self) -> None:
+        self.google_busy = ("Waiting for you to choose the form in the browser tab that has just opened. Only "
+                            "forms you can edit work: ask whoever made it to add you as a collaborator...")
+        with self.root:
+            self.rota_inputs.refresh()
+        try:
+            form = await run.io_bound(self.g.use_shared_form)
+        except Exception as err:  # noqa: BLE001 - show any failure
+            self.notify(str(err), "negative")
+        else:
+            self.notify(f"Using the form \"{form.title}\" ({len(form.dates)} dates). Press Get unavailability data "
+                        "to load its answers.", "positive")
+        finally:
+            self.google_busy = ""
+        with self.root:
+            self.rota_inputs.refresh()
 
     def initial_form_dates(self) -> list[date]:
         """The loaded unavailability's dates, or the next 13 Sundays."""
