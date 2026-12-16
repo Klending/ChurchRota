@@ -26,6 +26,7 @@ from pathlib import Path
 
 from nicegui import app, background_tasks, events, run, ui
 
+from ..gdrive import DriveChanged
 from ..gform import GoogleError, GoogleForms
 from ..gsheets import tab_names
 from ..issues import DataError, Issue
@@ -158,6 +159,8 @@ class RotaApp:
         with ui.header().classes("items-center"):
             ui.icon("event_note", size="md")
             ui.label("Church Rota").classes("text-h6")
+            ui.space()
+            self.header_account()
         with ui.tabs().classes("w-full") as tabs:
             ui.tab("config", label="Config", icon="tune")
             ui.tab("teams", label="Teams", icon="groups")
@@ -181,6 +184,17 @@ class RotaApp:
                 self.rota_view()
         # One dialog, refilled each time it's needed (confirmations and choices).
         self.dialog = ui.dialog()
+
+    @ui.refreshable_method
+    def header_account(self) -> None:
+        """Google sign-in, needed for the form, Google Drive files and exporting, on every tab."""
+        if self.g.signed_in:
+            ui.label(self.g.account or "Signed in to Google").classes("text-body2").mark("header-account")
+        else:
+            b = ui.button("Sign in with Google", icon="login", on_click=self.on_sign_in).props(
+                "flat color=white").mark("header-sign-in")
+            if self.google_busy:
+                b.disable()
 
     def refresh_all(self) -> None:
         self.count_open.clear()
@@ -223,6 +237,7 @@ class RotaApp:
                     self._load(kind, path.name, path=path)
             ui.button(f"Open {FILE_LABELS[kind]}…", icon="folder_open", on_click=choose).props(
                 "outline").mark(f"open-{kind}")
+            self.drive_open_button(kind)
             return
 
         async def handle(e: events.UploadEventArguments) -> None:
@@ -235,6 +250,31 @@ class RotaApp:
             "hidden").mark(f"uploader-{kind}")
         ui.button(f"Upload {FILE_LABELS[kind]}…", icon="upload_file",
                   on_click=lambda: uploader.run_method("pickFiles")).props("outline").mark(f"upload-{kind}")
+        self.drive_open_button(kind)
+
+    def drive_open_button(self, kind: str) -> None:
+        ui.button("From Google Drive…", icon="add_to_drive", on_click=lambda: self.open_from_drive(kind)).props(
+            "outline").tooltip(f"Choose the {FILE_LABELS[kind]} in Google Drive (opens in your browser)").mark(
+            f"drive-open-{kind}")
+
+    def signed_in_or_say(self) -> bool:
+        if not self.g.signed_in:
+            self.notify("Sign in with Google first (top right).", "warning")
+        return self.g.signed_in
+
+    async def open_from_drive(self, kind: str) -> None:
+        if self.google_busy or not self.signed_in_or_say():
+            return
+        self.google_busy = "Choosing a file in Google Drive..."
+        self.notify("Choose the file in the browser tab that has just opened.")
+        try:
+            content, file = await run.io_bound(self.g.open_from_drive)
+        except Exception as err:  # noqa: BLE001 - show any failure
+            self.notify(str(err), "negative")
+            return
+        finally:
+            self.google_busy = ""
+        self._load(kind, file.name, data=content, drive=file)
 
     def loaded_line(self, kind: str) -> None:
         obj = getattr(self.s, kind, None)
@@ -242,8 +282,14 @@ class RotaApp:
             ui.label(f"No {FILE_LABELS[kind]} loaded yet.").classes("text-grey-7")
         else:
             with ui.row().classes("items-center gap-1"):
-                ui.icon("description", color="primary")
-                ui.label(f"Loaded: {Path(obj.source or '').name}").tooltip(obj.source or "").classes("font-medium")
+                file = self.s.drive.get(kind)
+                if file is not None:
+                    ui.icon("add_to_drive", color="primary")
+                    ui.label("Google Drive:").classes("font-medium")
+                    ui.link(file.name, file.url, new_tab=True).classes("font-medium").mark(f"drive-link-{kind}")
+                else:
+                    ui.icon("description", color="primary")
+                    ui.label(f"Loaded: {Path(obj.source or '').name}").tooltip(obj.source or "").classes("font-medium")
                 if kind in self.s.edited:
                     ui.label("(changed, not saved yet)").classes("text-orange-9").mark(f"unsaved-{kind}")
 
@@ -844,6 +890,7 @@ class RotaApp:
         self.google_busy = ("Waiting for you to sign in to Google in the browser tab that has just opened. "
                             "If Google shows a tick box for Google Drive access, tick it...")
         self.rota_inputs.refresh()
+        self.header_account.refresh()
         try:
             account = await run.io_bound(self.g.sign_in)
         except Exception as err:  # noqa: BLE001 - show any failure
@@ -854,10 +901,12 @@ class RotaApp:
             self.google_busy = ""
         with self.root:
             self.rota_inputs.refresh()
+            self.header_account.refresh()
 
     def on_sign_out(self) -> None:
         self.g.sign_out()
         self.rota_inputs.refresh()
+        self.header_account.refresh()
 
     def ask_create_form(self) -> None:
         if self.google_busy:
@@ -1229,6 +1278,8 @@ class RotaApp:
         """Save and Save as… for a file; ``status`` is the section to refresh once saved."""
         def tip(as_new: bool) -> str:
             path = self.s.paths.get(kind)
+            if not as_new and kind in self.s.drive:
+                return f"Overwrite {self.s.drive[kind].name} in Google Drive"
             if as_new or path is None:
                 return "Choose where to save" if SAVE_WITH_DIALOG else "Download a copy"
             return f"Overwrite {path}"
@@ -1237,18 +1288,23 @@ class RotaApp:
         for label, icon, as_new, mark in (("Save", "save", False, f"save-{kind}"),
                                           ("Save as…", "save_as", True, f"save-as-{kind}")):
             async def click(as_new=as_new) -> None:
-                if await self.save(kind, as_new) and status is not None:
+                if await self.save(kind, as_new, status) and status is not None:
                     with self.root:
                         status.refresh()
             b = ui.button(label, icon=icon, on_click=click).tooltip(tip(as_new)).mark(mark)
             if outline or as_new:
                 b.props("outline")
             buttons.append(b)
+        buttons.append(ui.button("Save to Google Drive…", icon="add_to_drive",
+                                 on_click=lambda: self.save_new_to_drive(kind, status)).props("outline").tooltip(
+            "Save a new copy in a Google Drive folder").mark(f"save-drive-{kind}"))
         return buttons
 
-    async def save(self, kind: str, as_new: bool = False) -> bool:
+    async def save(self, kind: str, as_new: bool = False, status=None) -> bool:
         """Save a file: overwrite where it came from (Save), or ask where (Save as, or not known). False if not saved."""
         s = self.s
+        if not as_new and kind in s.drive:
+            return await self.save_to_drive(kind, status=status)
         content = s.csv_to_save(kind)
         path = s.paths.get(kind)
         try:
@@ -1269,6 +1325,73 @@ class RotaApp:
             with self.root:
                 ui.notify(f"Saved {saved}", type="positive")
         return True
+
+    async def save_to_drive(self, kind: str, force: bool = False, status=None) -> bool:
+        """Save over the Drive file it came from, asking first if someone else changed it meanwhile."""
+        s = self.s
+        if not self.signed_in_or_say():
+            return False
+        try:
+            file = await run.io_bound(self.g.save_to_drive, s.drive[kind], s.csv_to_save(kind), force)
+        except DriveChanged as err:
+            with self.root:
+                self.confirm(f"{err} Replace it with your version? Their changes will be lost, though Google Drive "
+                             "keeps earlier versions for 30 days (Manage versions, in Google Drive).",
+                             lambda: self.save_to_drive(kind, True, status), "Replace")
+            return False
+        except Exception as err:  # noqa: BLE001 - show any failure
+            self.notify(str(err), "negative")
+            return False
+        s.saved_to(kind, None, file)
+        self.notify(f"Saved {file.name} in Google Drive", "positive")
+        if status is not None:
+            with self.root:
+                status.refresh()
+        return True
+
+    def save_new_to_drive(self, kind: str, status) -> None:
+        """Ask for a name and a folder, then save a new copy in Google Drive."""
+        if not self.signed_in_or_say():
+            return
+        folder = self.g.drive_folder
+        self.dialog.clear()
+        with self.dialog, ui.card().classes("w-[32rem] max-w-full"):
+            ui.label("Save to Google Drive").classes("text-h6")
+            name = ui.input("File name", value=self.s.file_name(kind)).classes("w-full").mark("drive-name")
+            options = {}
+            if folder is not None:
+                options["last"] = f"In the folder \"{folder.name}\""
+            options["pick"] = "Choose a folder in Google Drive (opens in your browser)"
+            where = ui.radio(options, value=next(iter(options))).mark("drive-where")
+            with ui.row().classes("w-full justify-end"):
+                ui.button("Cancel", on_click=self.dialog.close).props("flat")
+                ui.button("Save", icon="add_to_drive",
+                          on_click=lambda: self.on_save_new_to_drive(kind, name.value, where.value, status)
+                          ).mark("drive-save-go")
+        self.dialog.open()
+
+    async def on_save_new_to_drive(self, kind: str, name: str, where: str, status) -> None:
+        name = (name or "").strip() or f"{kind}.csv"
+        if not name.lower().endswith(".csv"):
+            name += ".csv"
+        self.dialog.close()
+        self.google_busy = "Saving to Google Drive..."
+        try:
+            folder = self.g.drive_folder
+            if where == "pick" or folder is None:
+                self.notify("Choose the folder in the browser tab that has just opened.")
+                folder = await run.io_bound(self.g.pick_drive_folder)
+            file = await run.io_bound(self.g.save_new_to_drive, name, self.s.csv_to_save(kind), folder)
+        except Exception as err:  # noqa: BLE001 - show any failure
+            self.notify(str(err), "negative")
+            return
+        finally:
+            self.google_busy = ""
+        self.s.saved_to(kind, None, file)
+        self.notify(f"Saved {file.name} in \"{folder.name}\" in Google Drive", "positive")
+        if status is not None:
+            with self.root:
+                status.refresh()
 
     @ui.refreshable_method
     def rota_view(self) -> None:

@@ -206,6 +206,14 @@ The page has three tabs, one for each step:
 
 **Opening and saving files.** In the installed app, load each file with its **Open …** button (the usual Windows or Mac dialog). **Save** then overwrites the file you opened, and **Save as…** asks where to save, starting in the same folder; after that, **Save** overwrites the new file. In a web browser (`./rota gui`) the page can't see where a file came from, so files are uploaded instead, and **Save** downloads a copy. The exception is files given on the command line (`--template` etc.), which **Save** overwrites. **Save as…** always downloads a copy. Hover over **Save** to see which file it will overwrite.
 
+**Files in Google Drive.** A team can keep its files in a shared Google Drive folder, with each person using their own copy of the app. Sign in with Google (top right), then:
+
+- **From Google Drive…** (next to each Open or Upload button) opens Google's file picker in your browser. Choose the CSV file; files in folders shared with you are there too. The app can only open files you choose this way (or that it saved), so each person picks each file once.
+- **Save** then saves back to that file in Google Drive. If someone else saved it since you opened it, the app asks before replacing their version. Google Drive keeps earlier versions for 30 days (**Manage versions** in Google Drive).
+- **Save to Google Drive…** saves a new copy in a Drive folder: choose the folder in the picker the first time; after that the app offers the same folder again.
+
+This needs the Google Drive API and the Google Picker API (see [Google Form setup](#google-form-setup), step 2).
+
 1. **Config**: open (or upload) the rota template, or press **New template** to start an empty one. Then edit it:
    - **Teams and roles**: each team is on its own line, with its roles to the right. Click a team or role name to change it. A role needs one person until you press its **+** to give a number (set it to 0 for a role you fill by hand: it stays in the rota but Generate leaves it empty); press **+** again to make it a range (for example `4 - 5`: four needed, a fifth optional), or **-** to go back to a single number. Add roles with the **+** after a team's roles and teams with **Add team**; remove them with the cross or bin buttons.
    - **Roles one person can do in the same week**: normally a person has one role a week. Each pair listed here (for example *Music: Band Lead + Male Vocalist*) may be done by the same person on the same date. A person can do three roles only if all three pairs are listed. Press **Add pair** and choose the two roles; click a pair's cross to remove it. These are the template's `COMBINE` rows.
@@ -260,7 +268,7 @@ Pressing **Create unavailability form** again replaces the remembered form with 
 **Getting the answers from a form someone else made.** One person can make the form and another fetch its answers, each with their own copy of the app:
 
 1. Whoever made the form opens it in Google Forms, presses the three dots, then **Add collaborators**, and adds the other person's Google account as an editor. Sending them the link for filling in the form isn't enough: Google only shows the answers to the form's owner and editors.
-2. The other person signs in with Google in their copy of the app, presses **Use a form shared with me…** and chooses the form in Google's file picker, which opens in the browser (this needs the Google Picker API, setup step 2).
+2. The other person signs in with Google (top right) in their copy of the app, presses **Use a form shared with me…** and chooses the form in Google's file picker, which opens in the browser (this needs the Google Picker API, setup step 2).
 3. The app reads the form's dates and questions from Google and remembers it. From then on, **Get unavailability data** works as usual. Choosing a form replaces any form the app remembered, after asking.
 
 It only works with forms made by Church Rota. If someone renamed the questions in Google Forms, the app goes by their order instead.
@@ -286,7 +294,7 @@ The app can only open spreadsheets it created or that you chose in the file pick
 Creating the form uses the Google Forms API, and exporting the rota uses the Google Sheets API. Each church that uses the app registers its own copy with Google, once, and keeps the resulting client file to itself: it isn't part of this repository. It's free and takes about 15 minutes. You need a Google account (an ordinary Gmail account is fine) and two web pages your church already has: a home page and a privacy policy.
 
 1. Go to the [Google Cloud console](https://console.cloud.google.com/) and create a project (for example "Church Rota").
-2. Under **APIs & Services > Library**, find **Google Forms API** and press **Enable**. Do the same for **Google Sheets API** (for exporting the rota) and **Google Picker API** (for choosing a spreadsheet, or a form someone else made).
+2. Under **APIs & Services > Library**, find **Google Forms API** and press **Enable**. Do the same for **Google Sheets API** (for exporting the rota), **Google Drive API** (for opening and saving files in Google Drive) and **Google Picker API** (for choosing files, spreadsheets and forms in Google Drive).
 3. Under **APIs & Services > OAuth consent screen** (called **Google Auth Platform** in newer consoles):
    - **Branding:** enter the app name (for example "Church Rota"), a support email, your church's home page as the **application home page**, and your church's privacy policy as the **privacy policy link**. The policy only needs to cover collecting people's unavailability to make the rota, which most church policies already do. **Don't upload a logo**: a logo makes Google ask you to verify the app.
    - **Audience:** choose **External**. (**Internal** is only offered if your church uses Google Workspace, and then only accounts in your church's domain can sign in.)
@@ -337,4 +345,4 @@ Install the test dependencies into the app's virtual environment (run `./rota` o
 .venv/bin/python -m pytest
 ```
 
-On Windows, use `.venv\Scripts\python.exe` instead of `.venv/bin/python`. The end-to-end tests solve the example data, so the whole suite takes about a minute. The GUI tests (`tests/test_gui.py`) use NiceGUI's simulated user, so they don't need a browser. The Google tests (`tests/test_gform.py`, `tests/test_gsheets.py`) use fake Forms and Sheets APIs, so they need no Google account or network.
+On Windows, use `.venv\Scripts\python.exe` instead of `.venv/bin/python`. The end-to-end tests solve the example data, so the whole suite takes about a minute. The GUI tests (`tests/test_gui.py`) use NiceGUI's simulated user, so they don't need a browser. The Google tests (`tests/test_gform.py`, `tests/test_gsheets.py`, `tests/test_gdrive.py`) use fake Forms, Sheets and Drive APIs, so they need no Google account or network.

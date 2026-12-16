@@ -8,6 +8,8 @@ Changes that matter to people using Church Rota. The version is the one in the i
 
 - **Get the answers from a form someone else made.** One person can create the unavailability form and another fetch its answers: the creator adds them as a collaborator in Google Forms, and they press **Use a form shared with me…** on the Rota tab and choose it in Google Drive.
 
+- **Files in Google Drive.** A team can keep its files in a shared Google Drive folder: **From Google Drive…** opens a file there, **Save** saves back to it (asking first if someone else changed it meanwhile), and **Save to Google Drive…** saves a new copy in a Drive folder. **Sign in with Google** is now at the top right of every tab. Needs the Google Drive API turned on (see the README).
+
 ## 0.3.1 (November 2026)
 
 - **Google sign-in checks its permission.** Sometimes sign-in seemed to work without giving the app the Google Drive access it needs (for example if a tick box on Google's page was left empty), and creating a form then failed with "Request had insufficient authentication scopes". The app now checks this when you sign in and says what to do. If you've seen that error, press **Sign out**, then sign in again, ticking the Google Drive box if Google shows one.

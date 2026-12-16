@@ -55,6 +55,7 @@ from ..csvio import (
     unavailability_rows,
     write_rota,
 )
+from ..gdrive import DriveFile
 from ..issues import DataError, Issue
 from ..models import OFF, ConstraintDef, Rota, RotaDate, Rule, Strength, TeamsList, Template, Unavailability, norm
 from ..problem import Problem
@@ -145,6 +146,8 @@ class Session:
     # Where each file (TEMPLATE / TEAMS / UNAVAILABILITY / ROTA) lives on disk, when known: it was
     # loaded from a path (command line or an Open dialog) or saved to one. Save overwrites it.
     paths: dict[str, Path] = field(default_factory=dict)
+    # The Google Drive file each one came from or was saved to, instead of a path (stage 12).
+    drive: dict[str, DriveFile] = field(default_factory=dict)
 
     base: Rota | None = None
     rota: Rota | None = None
@@ -158,7 +161,8 @@ class Session:
 
     # ----- loading -----
 
-    def load(self, kind: str, data: bytes | None = None, name: str = "", path: str | Path | None = None) -> None:
+    def load(self, kind: str, data: bytes | None = None, name: str = "", path: str | Path | None = None,
+             drive: DriveFile | None = None) -> None:
         """Load one input file, from uploaded bytes or a path. Raises ``DataError`` if unreadable.
 
         On success the problem is rebuilt. On failure the previously loaded
@@ -172,20 +176,23 @@ class Session:
             raise
         self.file_errors.pop(kind, None)
         self.edited.discard(kind)
-        self._remember(kind, path)
+        self._remember(kind, path, drive)
         setattr(self, kind, loaded)
         self._rebuild()
 
-    def _remember(self, kind: str, path: str | Path | None) -> None:
-        if path is None:
-            self.paths.pop(kind, None)  # uploaded (the browser doesn't say from where) or made in the app
-        else:
-            self.paths[kind] = Path(path).resolve()
-
-    def saved_to(self, kind: str, path: Path | None) -> None:
-        """The file was saved (to ``path``, if known, which later Saves then overwrite)."""
+    def _remember(self, kind: str, path: str | Path | None, drive: DriveFile | None = None) -> None:
+        """Where a loaded file lives: a path, a Drive file, or neither (uploaded, or made in the app)."""
+        self.paths.pop(kind, None)
+        self.drive.pop(kind, None)
         if path is not None:
             self.paths[kind] = Path(path).resolve()
+        elif drive is not None:
+            self.drive[kind] = drive
+
+    def saved_to(self, kind: str, path: Path | None, drive: DriveFile | None = None) -> None:
+        """The file was saved (to ``path`` or a Drive file, if known, which later Saves then overwrite)."""
+        if path is not None or drive is not None:
+            self._remember(kind, path, drive)
         self.mark_saved(kind)
 
     def csv_to_save(self, kind: str) -> bytes:
@@ -213,12 +220,12 @@ class Session:
     def new_template(self) -> None:
         """Start a new, empty template (replacing the one loaded, if any)."""
         self.update(template=editing.new_template())
-        self.paths.pop(TEMPLATE, None)
+        self._remember(TEMPLATE, None)
 
     def new_teams(self) -> None:
         """Start a new, empty teams list (replacing the one loaded, if any)."""
         self.update(teams=editing.new_teams())
-        self.paths.pop(TEAMS, None)
+        self._remember(TEAMS, None)
 
     def update(self, template: Template | None = None, teams: TeamsList | None = None) -> None:
         """Replace the template and/or teams list with edited ones, then rebuild the problem.
@@ -300,6 +307,8 @@ class Session:
         """The name to save a file as: where it was last opened or saved, the name it was loaded as, or the default."""
         if kind in self.paths:
             return self.paths[kind].name
+        if kind in self.drive:
+            return self.drive[kind].name
         obj = getattr(self, kind, None)
         return Path(getattr(obj, "source", None) or f"{kind}.csv").name
 
@@ -336,7 +345,8 @@ class Session:
             self.base = self.rota = None
             self.message = "The rota was cleared because it no longer fits the template and dates."
 
-    def load_rota(self, data: bytes | None = None, name: str = "", path: str | Path | None = None) -> None:
+    def load_rota(self, data: bytes | None = None, name: str = "", path: str | Path | None = None,
+                  drive: DriveFile | None = None) -> None:
         """Load an existing (possibly partial) rota as the starting point. Raises ``DataError``."""
         if self.problem is None:
             raise DataError("load a valid template, teams list and unavailability file first")
@@ -348,7 +358,7 @@ class Session:
             self.file_errors[ROTA] = e.issues
             raise
         self.file_errors.pop(ROTA, None)
-        self._remember(ROTA, path)
+        self._remember(ROTA, path, drive)
         self.rota_warnings = warnings
         self.base, self.rota = aligned, _copy(aligned)
         self.solved, self.phases, self.message = False, [], ""

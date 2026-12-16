@@ -25,6 +25,11 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Callable
 
+from .gdrive import CSV_MIMES, FOLDER_MIME, DriveChanged, DriveFile, DriveFolder
+from .gdrive import create as drive_create
+from .gdrive import download as drive_download
+from .gdrive import folder_info
+from .gdrive import update as drive_update
 from .gsheets import SheetError, SheetInfo
 from .gsheets import export as export_sheet
 from .gsheets import spreadsheet_tabs
@@ -43,6 +48,8 @@ REMOVE_ACCESS = ("If that doesn't help, remove Church Rota at https://myaccount.
                  "again.")
 NO_SHEET_ACCESS = ("Church Rota can't open that spreadsheet. It may have been deleted, or you may be signed in to a "
                    "different Google account. Choose it again in Google Drive, or export to a new spreadsheet.")
+NO_DRIVE_ACCESS = ("Church Rota can't open that file in Google Drive. It may have been deleted or moved somewhere you "
+                   "can't reach, or you may be signed in to a different Google account. Choose it again.")
 NO_FORM_ACCESS = ("Church Rota can't open that form. Ask whoever made it to add you as a collaborator (in Google "
                   "Forms: the three dots, then Add collaborators), then choose it again.")
 SETTINGS_NAME = ".rota_settings.json"
@@ -367,6 +374,21 @@ class Settings:
         except (KeyError, TypeError):
             return None
 
+    @property
+    def drive_folder(self) -> DriveFolder | None:
+        data = self.data.get("drive_folder")
+        try:
+            return DriveFolder.from_json(data) if data else None
+        except (KeyError, TypeError):
+            return None
+
+    def set_drive_folder(self, folder: DriveFolder | None) -> None:
+        if folder is None:
+            self.data.pop("drive_folder", None)
+        else:
+            self.data["drive_folder"] = folder.to_json()
+        self.save()
+
     def set_sheet(self, sheet: SheetInfo | None) -> None:
         if sheet is None:
             self.data.pop("sheet", None)
@@ -493,14 +515,16 @@ def run_picker(client_file: Path, mimetypes: str = SPREADSHEET_MIME, timeout: fl
         flow = Flow.from_client_secrets_file(str(client_file), [DRIVE_SCOPE], redirect_uri=redirect)
         state = secrets.token_urlsafe(16)
         url, _ = flow.authorization_url(state=state, access_type="offline", prompt="consent",
-                                        trigger_onepick="true", mimetypes=mimetypes)
+                                        trigger_onepick="true", mimetypes=mimetypes,
+                                        **({"allow_folder_selection": "true"} if mimetypes == FOLDER_MIME else {}))
         (open_browser or webbrowser.open)(url)
         if not done.wait(timeout):
             raise GoogleError("Google's file picker wasn't finished in time. Try again.")
     finally:
         server.shutdown()
         server.server_close()
-    picked = picker_reply(reply["query"], state, "form" if mimetypes == FORM_MIME else "spreadsheet")
+    what = {FORM_MIME: "form", FOLDER_MIME: "folder", SPREADSHEET_MIME: "spreadsheet"}.get(mimetypes, "file")
+    picked = picker_reply(reply["query"], state, what)
     code = parse_qs(reply["query"]).get("code", [""])[0]
     if code:
         try:
@@ -508,6 +532,12 @@ def run_picker(client_file: Path, mimetypes: str = SPREADSHEET_MIME, timeout: fl
         except Exception:  # noqa: BLE001 - the file is usually granted anyway; the export will tell
             pass
     return picked
+
+
+def _build_drive(credentials):
+    from googleapiclient.discovery import build
+
+    return build("drive", "v3", credentials=credentials, cache_discovery=False)
 
 
 def _build_sheets(credentials):
@@ -528,6 +558,7 @@ class GoogleForms:
     folder: Path | None = None
     service_factory: Callable[[Any], Any] = _build_service
     sheets_factory: Callable[[Any], Any] = _build_sheets
+    drive_factory: Callable[[Any], Any] = _build_drive
     picker: Callable[[Path, str], list[str]] = run_picker
     client_folders: list[Path] | None = None
 
@@ -591,20 +622,20 @@ class GoogleForms:
         creds = Credentials.from_authorized_user_info(self.settings.token, SCOPES)
         return (factory or self.service_factory)(creds)
 
-    def _call(self, action: Callable[[Any], Any], sheets: bool = False, no_access: str | None = None):
+    def _call(self, action: Callable[[Any], Any], api: str = "forms", no_access: str | None = None):
         """Run ``action(service)``, turning Google's errors into ``GoogleError``.
 
-        ``sheets`` picks the Sheets API service instead of the Forms one. ``no_access`` is the
-        message for a 403 or 404 (Google's answer for a file the app can't open).
+        ``api`` picks the service: "forms", "sheets" or "drive". ``no_access`` is the message for a
+        403 or 404 (Google's answer for a file the app can't open). ``DriveChanged`` passes through.
         """
-        if sheets and no_access is None:
-            no_access = NO_SHEET_ACCESS
-        service = self._service(self.sheets_factory if sheets else None)
+        if no_access is None:
+            no_access = {"sheets": NO_SHEET_ACCESS, "drive": NO_DRIVE_ACCESS}.get(api)
+        service = self._service({"sheets": self.sheets_factory, "drive": self.drive_factory}.get(api))
         try:
             return action(service)
-        except GoogleError:
+        except (GoogleError, DriveChanged):
             raise
-        except SheetError as e:
+        except (SheetError, ValueError) as e:  # our own checks, with messages for the user
             raise GoogleError(str(e)) from e
         except Exception as e:  # noqa: BLE001 - HttpError, RefreshError, network errors
             text = str(e)
@@ -615,8 +646,9 @@ class GoogleForms:
                 raise GoogleError("Church Rota wasn't given permission to use Google Forms when you signed in. Press "
                                   f"Sign out and sign in again and, if Google shows the box {DRIVE_BOX}, tick it. "
                                   f"{REMOVE_ACCESS}") from e
-            if sheets and ("SERVICE_DISABLED" in text or "has not been used in project" in text):
-                raise GoogleError("The Google Sheets API isn't switched on for this app's Google Cloud project. "
+            if "SERVICE_DISABLED" in text or "has not been used in project" in text:
+                name = {"sheets": "Sheets", "drive": "Drive"}.get(api, "Forms")
+                raise GoogleError(f"The Google {name} API isn't switched on for this app's Google Cloud project. "
                                   "Turn it on (see 'Google Form setup' in README.md) and try again.") from e
             if no_access and getattr(getattr(e, "resp", None), "status", None) in (403, 404):
                 raise GoogleError(no_access) from e
@@ -633,15 +665,8 @@ class GoogleForms:
     def use_shared_form(self) -> FormInfo:
         """Let the user choose a Church Rota form in Google's file picker, for example one a colleague
         made and shared with them (blocks). It's remembered in place of any earlier form."""
-        if not self.signed_in:
-            raise GoogleError("Sign in with Google first.")
-        try:
-            picked = self.picker(self.client_file(), FORM_MIME)
-        except GoogleError:
-            raise
-        except Exception as e:  # noqa: BLE001 - network errors and the like
-            raise GoogleError(f"Google's file picker didn't work: {e}") from e
-        got = self._call(lambda service: service.forms().get(formId=picked[0]).execute(), no_access=NO_FORM_ACCESS)
+        form_id = self._pick(FORM_MIME)
+        got = self._call(lambda service: service.forms().get(formId=form_id).execute(), no_access=NO_FORM_ACCESS)
         form = form_info_from_form(got)
         self.settings.set_form(form)
         return form
@@ -667,20 +692,24 @@ class GoogleForms:
 
     def sheet_tabs(self, spreadsheet_id: str) -> tuple[str, list[str]]:
         """A spreadsheet's title and tab names (checks the app can open it)."""
-        title, tabs = self._call(lambda service: spreadsheet_tabs(service, spreadsheet_id), sheets=True)
+        title, tabs = self._call(lambda service: spreadsheet_tabs(service, spreadsheet_id), api="sheets")
         return title, list(tabs)
 
-    def pick_spreadsheet(self) -> str:
-        """Let the user choose a spreadsheet in Google's file picker (blocks). Returns its ID."""
+    def _pick(self, mimetypes: str) -> str:
+        """Run Google's file picker for one kind of file (blocks). Returns the first chosen ID."""
         if not self.signed_in:
             raise GoogleError("Sign in with Google first.")
         try:
-            picked = self.picker(self.client_file(), SPREADSHEET_MIME)
+            picked = self.picker(self.client_file(), mimetypes)
         except GoogleError:
             raise
         except Exception as e:  # noqa: BLE001 - network errors and the like
             raise GoogleError(f"Google's file picker didn't work: {e}") from e
         return picked[0]
+
+    def pick_spreadsheet(self) -> str:
+        """Let the user choose a spreadsheet in Google's file picker (blocks). Returns its ID."""
+        return self._pick(SPREADSHEET_MIME)
 
     def export_rota(self, rota, unavailability, teams, spreadsheet_id: str | None = None,
                     title: str = "Church rota", week_types: dict[date, str] | None = None) -> tuple[SheetInfo, bool]:
@@ -689,10 +718,38 @@ class GoogleForms:
         Returns the spreadsheet and whether same-named tabs were replaced.
         """
         sheet, replaced = self._call(lambda service: export_sheet(
-            service, rota, unavailability, teams, spreadsheet_id, title, week_types), sheets=True)
+            service, rota, unavailability, teams, spreadsheet_id, title, week_types), api="sheets")
         self.settings.set_sheet(sheet)
         return sheet, replaced
 
     def forget_sheet(self) -> None:
         self.settings.set_sheet(None)
 
+    # ----- files in Google Drive -----
+
+    @property
+    def drive_folder(self) -> DriveFolder | None:
+        """The folder new files were last saved in."""
+        return self.settings.drive_folder
+
+    def open_from_drive(self) -> tuple[bytes, DriveFile]:
+        """Let the user choose a CSV file in Google's file picker (blocks), and download it."""
+        file_id = self._pick(CSV_MIMES)
+        return self._call(lambda service: drive_download(service, file_id), api="drive")
+
+    def save_to_drive(self, file: DriveFile, content: bytes, force: bool = False) -> DriveFile:
+        """Overwrite a Drive file. Raises ``DriveChanged`` if it changed since it was read (unless ``force``)."""
+        return self._call(lambda service: drive_update(service, file, content, force), api="drive")
+
+    def pick_drive_folder(self) -> DriveFolder:
+        """Let the user choose a folder in Google's file picker (blocks), and remember it."""
+        folder_id = self._pick(FOLDER_MIME)
+        folder = self._call(lambda service: folder_info(service, folder_id), api="drive")
+        self.settings.set_drive_folder(folder)
+        return folder
+
+    def save_new_to_drive(self, name: str, content: bytes, folder: DriveFolder) -> DriveFile:
+        """Save a new CSV file in a Drive folder."""
+        return self._call(lambda service: drive_create(service, name, folder.folder_id, content), api="drive",
+                          no_access=f"Church Rota can't save in the folder \"{folder.name}\" any more. Choose a "
+                                    "folder again.")
