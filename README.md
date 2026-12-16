@@ -45,7 +45,7 @@ Download the Mac disk image (`ChurchRota-<version>-arm64.dmg` or `...-x86_64.dmg
 4. Open **System Settings > Privacy & Security**, scroll down to **Security**, and click **Open Anyway** next to the message about "Church Rota". Confirm with **Open Anyway** and your password or Touch ID. (On macOS 14 or older you can instead Control-click the app in Applications, choose **Open**, then **Open**.)
 5. Church Rota opens in a window of its own. You only need step 4 once; after that it opens normally. Quit it with **Church Rota > Quit** (Cmd+Q) or by closing the window.
 
-If Google shows **"Google hasn't verified this app"** the first time you sign in, see [Signing in with Google](#signing-in-with-google).
+For signing in with Google, see [Signing in with Google](#signing-in-with-google).
 
 The app works on your Mac: it needs no internet connection, except to sign in to Google and to create or read the unavailability form. The Save buttons ask where to save each file. Your Google sign-in, the details of your form and a log file (`churchrota.log`) are kept in `~/Library/Application Support/ChurchRota` (in the Finder, **Go > Go to Folder...** and paste that).
 
@@ -295,7 +295,7 @@ The installers on the [Releases page](https://github.com/Klending/ChurchRota/rel
 
 **Tick the box for Google Drive access** ("See, edit, create and delete only the specific Google Drive files you use with this app") if Google shows one: without it the app can't create the form, and asks you to sign in again.
 
-If Google shows **"Google hasn't verified this app"**, press **Advanced**, then **Go to Church Rota (unsafe)** / **Continue**, and allow access. That screen appears for apps that Google hasn't reviewed, not because anything is wrong.
+Google's page names the app "Church Rota" and shows no warning. If you use an installer someone built with their own Google project instead, Google may show **"Google hasn't verified this app"**: see [Google Form setup](#google-form-setup).
 
 ## Google Form setup
 
@@ -357,7 +357,7 @@ The website in `site/` (home page and privacy policy) is published to GitHub Pag
 1. **Google Cloud project.** Create a new project for the public app under your own Google account (separate from any church's project), and follow [Google Form setup](#google-form-setup) steps 1 to 4 with these differences:
    - **Branding:** app name "Church Rota", **application home page** `https://klending.github.io/ChurchRota/`, **privacy policy link** `https://klending.github.io/ChurchRota/privacy.html`, and **authorised domain** `klending.github.io`. No logo.
    - **Data access:** add `openid` and `.../auth/userinfo.email` as well as `.../auth/drive.file`, so that everything the app asks for is listed. Scopes the app asks for that aren't listed here make Google show the "unverified app" screen.
-   - **Publish app** (In production). These scopes aren't sensitive, so there's no verification review and no 100-user limit. Check the consent screen after a first sign-in. Google only shows the app's name if its **brand** is verified, which needs the home page's domain verified in [Google Search Console](https://search.google.com/search-console). For `klending.github.io` that means a URL-prefix property `https://klending.github.io/`, verified by an HTML file at the site's root. A project site lives under `/ChurchRota/`, so put the file in a small extra repository named `klending.github.io`. Google has been known to refuse `github.io` homes. If it does, a cheap custom domain pointed at the same Pages site works instead.
+   - **Publish app** (In production). These scopes aren't sensitive, so there's no verification review and no 100-user limit. With these settings, Google's sign-in page shows "Church Rota" with no "unverified app" warning (tested December 2026), so neither brand verification nor [Google Search Console](https://search.google.com/search-console) is needed. If Google ever asks for brand verification, the home page's domain must be verified in Search Console. For `klending.github.io` that's a URL-prefix property `https://klending.github.io/`, verified by an HTML file at the site's root, which a project site under `/ChurchRota/` can't serve, so it would go in a small extra repository named `klending.github.io`. Google has been known to refuse `github.io` homes. If it does, a cheap custom domain pointed at the same Pages site works instead.
 2. **Secret.** Add the project's Desktop app client file as the repository secret `GOOGLE_CLIENT_JSON`: **Settings > Secrets and variables > Actions > New repository secret**, or `gh secret set GOOGLE_CLIENT_JSON < client_secret_....json`.
 3. **Public repository.** Releases and Pages need a public repository on a free GitHub account. Before making it public, check the whole history (`git log --all --stat`) for real names, client files and anything from `data/`, and rewrite or start a fresh repository if anything turns up.
 4. **Pages.** **Settings > Pages > Build and deployment > Source: GitHub Actions**, then run the **Website** workflow (or push a change to `site/`).
