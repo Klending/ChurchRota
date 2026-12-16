@@ -296,7 +296,7 @@ class RotaApp:
 
     def notify(self, message: str, kind: str = "info") -> None:
         with self.root:
-            ui.notify(message, type=kind)
+            ui.notify(message, type=kind, timeout=max(5000, 80 * len(message)))  # time to read long ones
 
     def edit(self, change, *sections) -> bool:
         """Run ``change()`` (which updates the session), then refresh what depends on it.
@@ -833,7 +833,8 @@ class RotaApp:
         except GoogleError as err:
             self.notify(str(err), "negative")
             return
-        self.google_busy = "Waiting for you to sign in to Google in the browser tab that has just opened..."
+        self.google_busy = ("Waiting for you to sign in to Google in the browser tab that has just opened. "
+                            "If Google shows a tick box for Google Drive access, tick it...")
         self.rota_inputs.refresh()
         try:
             account = await run.io_bound(self.g.sign_in)

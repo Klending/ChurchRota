@@ -280,6 +280,42 @@ def test_google_errors_are_reported_plainly(tmp_path):
         g.fetch_unavailability()
 
 
+def test_missing_permission_is_explained(tmp_path):
+    class NoScope(FakeForms):
+        def list(self, **kwargs):
+            raise RuntimeError("HttpError 403 'reason': 'ACCESS_TOKEN_SCOPE_INSUFFICIENT'")
+
+    g = signed_in(tmp_path, NoScope())
+    g.settings.set_form(form_info())
+    with pytest.raises(GoogleError, match="Sign out.*tick it"):
+        g.fetch_unavailability()
+
+
+@pytest.mark.parametrize("granted, ok", [
+    (None, True),  # Google lists them only when they differ from those asked for
+    (gform.SCOPES, True),
+    (" ".join(gform.SCOPES), True),
+    (gform.SCOPES[:2], False),  # the Drive box was left empty
+])
+def test_sign_in_needs_drive_permission(tmp_path, monkeypatch, granted, ok):
+    from google.oauth2.credentials import Credentials
+    from google_auth_oauthlib.flow import InstalledAppFlow
+
+    creds = Credentials("t", refresh_token="r", client_id="c", client_secret="s", scopes=gform.SCOPES,
+                        token_uri="https://oauth2.googleapis.com/token", granted_scopes=granted)
+    (tmp_path / "google_client.json").write_text(json.dumps({"installed": {
+        "client_id": "c", "client_secret": "s", "auth_uri": "https://example.com/a",
+        "token_uri": "https://example.com/t"}}))
+    monkeypatch.setattr(InstalledAppFlow, "run_local_server", lambda self, **kwargs: creds)
+    g = GoogleForms(folder=tmp_path)
+    if ok:
+        g.sign_in()
+    else:
+        with pytest.raises(GoogleError, match="tick it"):
+            g.sign_in()
+    assert g.signed_in is ok
+
+
 def test_session_loads_form_data_as_unsaved_unavailability():
     s = Session()
     for kind in (TEMPLATE, TEAMS, UNAVAILABILITY):

@@ -2,6 +2,10 @@
 
 Changes that matter to people using Church Rota. The version is the one in the installer's name (`ChurchRotaSetup-<version>.exe`, `ChurchRota-<version>-<arch>.dmg`).
 
+## 0.3.1 (November 2026)
+
+- **Google sign-in checks its permission.** Sometimes sign-in seemed to work without giving the app the Google Drive access it needs (for example if a tick box on Google's page was left empty), and creating a form then failed with "Request had insufficient authentication scopes". The app now checks this when you sign in and says what to do. If you've seen that error, press **Sign out**, then sign in again, ticking the Google Drive box if Google shows one.
+
 ## 0.3.0 (November 2026)
 
 - **Save overwrites your file.** In the installed app, files are loaded with **Open …** (the usual Windows or Mac dialog). **Save** writes back to the file you opened, and **Save as…** asks where, starting in the same folder. Previously every save made a new copy in Downloads.

@@ -28,11 +28,16 @@ from typing import Any, Callable
 from .models import LinkType, Response, RotaDate, Unavailability, norm
 from .paths import client_file_dirs, settings_dir
 
+DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file"
 SCOPES = [
     "openid",
     "https://www.googleapis.com/auth/userinfo.email",
-    "https://www.googleapis.com/auth/drive.file",
+    DRIVE_SCOPE,
 ]
+# Google's consent screen may show a tick box for Drive access, which people can leave empty.
+DRIVE_BOX = "\"See, edit, create and delete only the specific Google Drive files you use with this app\""
+REMOVE_ACCESS = ("If that doesn't help, remove Church Rota at https://myaccount.google.com/permissions and sign in "
+                 "again.")
 SETTINGS_NAME = ".rota_settings.json"
 CLIENT_NAME = "google_client.json"
 
@@ -344,6 +349,14 @@ def email_from_id_token(id_token: str | None) -> str:
         return ""
 
 
+def drive_granted(credentials) -> bool:
+    """Whether the user allowed Drive access. With no list, all the requested scopes were granted."""
+    granted = getattr(credentials, "granted_scopes", None)
+    if granted is None:
+        return True
+    return DRIVE_SCOPE in (granted.split() if isinstance(granted, str) else granted)
+
+
 def _build_service(credentials):
     from googleapiclient.discovery import build
 
@@ -397,9 +410,13 @@ class GoogleForms:
         try:
             creds = flow.run_local_server(
                 port=0, open_browser=True, timeout_seconds=300,
-                success_message="Signed in to Church Rota. You can close this tab and go back to the app.")
+                prompt="consent",  # always offer the tick box, so a missed one can be put right
+                success_message="Google sign-in finished. You can close this tab and go back to Church Rota.")
         except Exception as e:  # noqa: BLE001 - any failure here is reported to the user
             raise GoogleError(f"Google sign-in didn't finish: {e}") from e
+        if not drive_granted(creds):
+            raise GoogleError("Church Rota wasn't given permission to create forms, so you aren't signed in. Press "
+                              f"Sign in with Google again and, if Google shows the box {DRIVE_BOX}, tick it. {REMOVE_ACCESS}")
         if not creds.refresh_token:
             raise GoogleError("Google didn't return a refresh token. Sign out of the app at "
                               "https://myaccount.google.com/permissions and try again.")
@@ -431,6 +448,10 @@ class GoogleForms:
             if "invalid_grant" in text or "RefreshError" in type(e).__name__:
                 raise GoogleError("Your Google sign-in has expired or was withdrawn. Sign out and sign in "
                                   "again.") from e
+            if "ACCESS_TOKEN_SCOPE_INSUFFICIENT" in text or "insufficient authentication scopes" in text:
+                raise GoogleError("Church Rota wasn't given permission to use Google Forms when you signed in. Press "
+                                  f"Sign out and sign in again and, if Google shows the box {DRIVE_BOX}, tick it. "
+                                  f"{REMOVE_ACCESS}") from e
             raise GoogleError(f"Google returned an error: {text}") from e
 
     def create_form(self, title: str, dates: list[date], names: list[str]) -> FormInfo:
