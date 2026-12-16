@@ -25,13 +25,13 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
       - name: Check the version and get the release notes
         run: python scripts/release_notes.py "$GITHUB_REF_NAME" > release-notes.md
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-notes
           path: release-notes.md
@@ -40,7 +40,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Write the Google client file
         shell: bash
         env:
@@ -60,7 +60,7 @@ jobs:
         env:
           ROTA_BUILD_NOPAUSE: "1"
         run: call packaging\windows\build.bat
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows
           path: dist/ChurchRotaSetup-*.exe
@@ -74,7 +74,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Write the Google client file
         env:
           GOOGLE_CLIENT_JSON: ${{ secrets.GOOGLE_CLIENT_JSON }}
@@ -88,7 +88,7 @@ jobs:
             || { echo "::error::GOOGLE_CLIENT_JSON isn't a Desktop app OAuth client file."; exit 1; }
       - name: Build, sign ad hoc, self-test and make the disk image
         run: bash packaging/mac/build.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: mac-${{ matrix.runner }}
           path: dist/ChurchRota-*.dmg
@@ -99,9 +99,10 @@ jobs:
     needs: [notes, windows, mac]
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: out
           merge-multiple: true
