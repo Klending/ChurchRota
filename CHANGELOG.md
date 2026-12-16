@@ -4,6 +4,8 @@ Changes that matter to people using Church Rota. The version is the one in the i
 
 ## Unreleased
 
+- **Download it from GitHub.** Ready-made installers for Windows and Mac (Apple silicon and Intel) are on the [Releases page](https://github.com/Klending/ChurchRota/releases/latest). They come with the app's own Google registration, so **Sign in with Google** works without setting up a Google Cloud project first. The app has a small website with its [privacy policy](https://klending.github.io/ChurchRota/privacy.html).
+
 - **Export to Google Sheets.** On the Rota tab, **Export to Google Sheets** puts the rota and everyone's unavailability into a Google spreadsheet that team leads can share and tweak. Names are highlighted red if the person is unavailable that week and amber if they appear twice in a week, and the highlighting updates as people edit. Export to the spreadsheet you used last time, a new one, or any spreadsheet you choose in Google Drive (for example one shared with you). Each term adds its own two tabs, so the spreadsheet's link can stay the same from term to term. Whoever set up the app's Google project needs to turn on the Google Sheets API and Google Picker API there once (see the README).
 
 - **Get the answers from a form someone else made.** One person can create the unavailability form and another fetch its answers: the creator adds them as a collaborator in Google Forms, and they press **Use a form shared with me…** on the Rota tab and choose it in Google Drive.

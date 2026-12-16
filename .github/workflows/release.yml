@@ -1,0 +1,115 @@
+# Builds the Windows installer and the Mac apps, and publishes them as a GitHub Release.
+#
+# Start it by pushing a version tag that matches pyproject.toml, for example:
+#     git tag v0.4.0 && git push origin v0.4.0
+# The release notes are that version's entry in CHANGELOG.md (scripts/release_notes.py).
+# Running it by hand (Actions > Release > Run workflow) builds and tests the installers
+# and keeps them as workflow artifacts, without making a release.
+#
+# Needs the repository secret GOOGLE_CLIENT_JSON: the public Cloud project's Desktop app
+# OAuth client file. It's written to google_client.json only for the build and bundled
+# into the installers, as packaging/ChurchRota.spec does for local builds. It is never
+# committed. See README, "Making a release".
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  notes:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Check the version and get the release notes
+        run: python scripts/release_notes.py "$GITHUB_REF_NAME" > release-notes.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: release-notes.md
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Write the Google client file
+        shell: bash
+        env:
+          GOOGLE_CLIENT_JSON: ${{ secrets.GOOGLE_CLIENT_JSON }}
+        run: |
+          if [ -z "$GOOGLE_CLIENT_JSON" ]; then
+            echo "::error::The GOOGLE_CLIENT_JSON secret isn't set (see README, Making a release)."
+            exit 1
+          fi
+          printf '%s' "$GOOGLE_CLIENT_JSON" > google_client.json
+          python -c "import json, sys; json.load(open('google_client.json'))['installed']" \
+            || { echo "::error::GOOGLE_CLIENT_JSON isn't a Desktop app OAuth client file."; exit 1; }
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+      - name: Build, self-test and make the installer
+        shell: cmd
+        env:
+          ROTA_BUILD_NOPAUSE: "1"
+        run: call packaging\windows\build.bat
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/ChurchRotaSetup-*.exe
+          if-no-files-found: error
+
+  mac:
+    strategy:
+      matrix:
+        # Apple silicon, and Intel. Drop the Intel runner if GitHub retires it.
+        runner: [macos-14, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Write the Google client file
+        env:
+          GOOGLE_CLIENT_JSON: ${{ secrets.GOOGLE_CLIENT_JSON }}
+        run: |
+          if [ -z "$GOOGLE_CLIENT_JSON" ]; then
+            echo "::error::The GOOGLE_CLIENT_JSON secret isn't set (see README, Making a release)."
+            exit 1
+          fi
+          printf '%s' "$GOOGLE_CLIENT_JSON" > google_client.json
+          python3 -c "import json, sys; json.load(open('google_client.json'))['installed']" \
+            || { echo "::error::GOOGLE_CLIENT_JSON isn't a Desktop app OAuth client file."; exit 1; }
+      - name: Build, sign ad hoc, self-test and make the disk image
+        run: bash packaging/mac/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-${{ matrix.runner }}
+          path: dist/ChurchRota-*.dmg
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [notes, windows, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" out/*.exe out/*.dmg \
+            --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Church Rota ${GITHUB_REF_NAME#v}" \
+            --notes-file out/release-notes.md

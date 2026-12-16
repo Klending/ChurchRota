@@ -16,8 +16,10 @@
 # or Command Line Tools. The app runs on Macs of the kind it is built on: build on an
 # Apple silicon Mac for Apple silicon (arm64), on an Intel Mac for Intel (x86_64).
 #
-# The church's Google client file (google_client.json or client_secret_*.json in the
-# project folder) is bundled into the app, so only share the .dmg within your church.
+# The Google client file (google_client.json or client_secret_*.json in the project
+# folder) is bundled into the app, so only share the .dmg with people who may use that
+# Google project. The public releases on GitHub are built by
+# .github/workflows/release.yml with this script.
 # build/ and dist/ are git-ignored.
 set -euo pipefail
 
@@ -110,10 +112,18 @@ rm -rf "$STAGE" "$DMG"
 mkdir -p "$STAGE"
 ditto "$APP" "$STAGE/$APP_NAME.app"  # ditto keeps the bundle's symlinks and signature intact
 ln -s /Applications "$STAGE/Applications"
-hdiutil create -quiet -volname "$APP_NAME" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
+# hdiutil sometimes fails with "Resource busy" (often on GitHub's Mac runners): try again.
+for attempt in 1 2 3; do
+    if hdiutil create -quiet -volname "$APP_NAME" -srcfolder "$STAGE" -ov -format UDZO "$DMG"; then
+        break
+    fi
+    [ "$attempt" -lt 3 ] || fail "hdiutil couldn't make the disk image."
+    echo "    hdiutil failed, trying again in 10 seconds ..."
+    sleep 10
+done
 rm -rf "$STAGE"
 
 echo
 echo "Done: $DMG"
 echo "It runs on $( [ "$ARCH" = arm64 ] && echo "Apple silicon" || echo "Intel" ) Macs with macOS 11 or later."
-echo "It contains your church's Google client file, if one was bundled: share it only within your church."
+echo "It contains the Google client file from the project folder, if there was one: share it only with people who may use that Google project."

@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy policy · Church Rota</title>
+<meta name="description" content="How the Church Rota app handles your data and your Google account.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<header>
+  <nav>
+    <a href="./">Church Rota</a>
+    <a href="privacy.html">Privacy policy</a>
+    <a href="https://github.com/Klending/ChurchRota">Source code</a>
+  </nav>
+</header>
+
+<h1>Privacy policy</h1>
+<p class="lead">Last updated 16 December 2026.</p>
+
+<p>Church Rota is a desktop app for building church rotas. It runs on your own computer. It has no server, account or analytics of its own. Its makers never receive your files, your Google data or anything about how you use it.</p>
+
+<h2>Data on your computer</h2>
+<p>The app works with the files you open and save: the rota template, the teams list, the unavailability data and rotas. These hold the names of the people on your rota, the roles they do, the Sundays they can't serve and anyone they've asked to be rota'd with. They stay where you save them, on your computer or in your own Google Drive.</p>
+<p>If you sign in with Google, the app keeps a settings file on your computer. It holds your Google sign-in (an access token and refresh token), your Google account's email address, and details of the form, spreadsheet and Drive folder you used last, so it can find them again. On Windows it is in <code>%APPDATA%\ChurchRota</code>. On a Mac it is in <code>~/Library/Application Support/ChurchRota</code>. When the app is run from its source code, it is the <code>.rota_settings.json</code> file in the app's folder. Only your user account on your computer can read it.</p>
+
+<h2>Google user data</h2>
+<p>Signing in with Google is optional. If you do, the app asks Google for two things:</p>
+<ul>
+  <li><strong>Your email address</strong> (<code>openid</code>, <code>userinfo.email</code>), only to show which account is signed in.</li>
+  <li><strong>Access to the Google Drive files you use with this app</strong> (<code>drive.file</code>). This covers only the files the app creates for you and the files you choose in Google's file picker. The app can't see any other files in your Google Drive.</li>
+</ul>
+<p>With that access, and only when you ask it to, the app:</p>
+<ul>
+  <li>creates the unavailability form in Google Forms, and reads its answers (each person's name, the Sundays they can't serve and their rota partner) to make your unavailability data;</li>
+  <li>creates or updates tabs in a Google Sheets spreadsheet to export the rota and everyone's unavailability;</li>
+  <li>opens and saves rota files (CSV) in Google Drive.</li>
+</ul>
+<p>The app talks to Google directly from your computer. Data it gets from Google is used only for these features, shown to you, and saved only where you choose. It is not sent to the app's makers or to anyone else, not sold, not used for advertising, and not used to train AI models. People who answer the form are covered by Google's own privacy policy for Google Forms. The church that runs the rota decides who can see the answers.</p>
+<p>Church Rota's use and transfer of information received from Google APIs to any other app will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
+
+<h2>Removing your data</h2>
+<ul>
+  <li>Press <strong>Sign out</strong> in the app, or delete the settings file described above, to remove your sign-in from your computer.</li>
+  <li>To withdraw the app's access completely, go to your Google Account, then <a href="https://myaccount.google.com/connections">Third-party apps and services</a>, choose Church Rota and remove its access.</li>
+  <li>Forms, spreadsheets and files the app created stay in your Google Drive until you delete them there.</li>
+  <li>Uninstalling the app leaves your settings folder in place. Delete it too if you want.</li>
+</ul>
+
+<h2>Changes and contact</h2>
+<p>If this policy changes, the new version will be posted on this page with a new date. Its history is in the app's <a href="https://github.com/Klending/ChurchRota/commits/main/site/privacy.html">source code repository</a>. For questions, open an issue on <a href="https://github.com/Klending/ChurchRota/issues">GitHub</a>.</p>
+
+<footer>
+  <a href="./">Church Rota home</a> · <a href="https://github.com/Klending/ChurchRota/issues">Questions and problems</a>
+</footer>
+</main>
+</body>
+</html>

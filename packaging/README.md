@@ -10,6 +10,10 @@ Builds Church Rota as an ordinary desktop program. See "Building the installer" 
 - `mac/build.sh`: builds on a Mac (`bash packaging/mac/build.sh`): build environment, PyInstaller, ad hoc signing, self-test, then `dist/ChurchRota-<version>-<arch>.dmg`.
 - `mac/make-source-zip.sh`: zips the project, with the Google client file, into `dist/ChurchRota-source.zip` to copy to a Mac.
 
+## Public releases
+
+`.github/workflows/release.yml` runs `windows/build.bat` (on `windows-latest`, with Inno Setup from Chocolatey) and `mac/build.sh` (on `macos-14` for arm64 and `macos-15-intel` for x86_64) on a `v*` tag push, then publishes a GitHub Release. Before the build, the public Cloud project's client file is written from the `GOOGLE_CLIENT_JSON` secret to `google_client.json`, which the spec bundles as usual. `scripts/release_notes.py` checks that the tag matches both version numbers and takes the notes from `CHANGELOG.md`. Started by hand (`workflow_dispatch`), the workflow only builds and keeps the installers as artifacts. See "Making a release" in the main README.
+
 ## Mac
 
 On a Mac the spec adds a `BUNDLE(...)` step that makes `dist/Church Rota.app` (bundle id `org.churchrota.app`, version from `pyproject.toml`, macOS 11 or later, PyInstaller's default icon unless `ChurchRota.icns` is added here). `mac/build.sh` needs only what comes with macOS (`curl`, `codesign`, `hdiutil`, `ditto`): uv and Python 3.13 are downloaded into `.uv`, and PyInstaller needs no Xcode or Command Line Tools. pywebview uses the system's WebKit through pyobjc, which `pywebview` installs on macOS by itself.

@@ -8,7 +8,7 @@ A tool for building Sunday rotas for a church. It handles:
 - **Solving**: generates a rota that respects the rules, using Google OR-Tools. If some slots can't be filled, they are left blank for you to decide.
 - **Editing**: adjust the rota by hand, with warnings about any rules an edit breaks, then save it as a CSV.
 
-It runs in your web browser (a local NiceGUI app) or from the command line, and on Windows and Mac it can also be installed as an ordinary program with its own window (see [Installing on Windows](#installing-on-windows) and [Installing on Mac](#installing-on-mac)). See [`docs/plan.md`](docs/plan.md) for the full plan and project stages.
+It runs in your web browser (a local NiceGUI app) or from the command line, and on Windows and Mac it can also be installed as an ordinary program with its own window (see [Installing on Windows](#installing-on-windows) and [Installing on Mac](#installing-on-mac)). Ready-made installers are on the [Releases page](https://github.com/Klending/ChurchRota/releases/latest), and the app has a small website with its [privacy policy](https://klending.github.io/ChurchRota/privacy.html). See [`docs/plan.md`](docs/plan.md) for the full plan and project stages.
 
 Each church needs its own [Google Form setup](#google-form-setup) - this will create a file which is unique to your organisation, and needs to be included in the build. So if this is the first time your church is using this, you'll need to do that and build it to create the installers. Once you've done that you can share the installers with anyone in your church. Unfortunately you'll need a windows pc to make the windows installer and a mac pc to make the mac one, but it only needs doing once. The reason I haven't made one per program, which would mean I could build it once and you could download the installer, is that Google requires it to be linked to an organisation, with a website and a privacy policy. I don't want to make a website and policy etc to maintain. So this way it sits under your organisation's policies.
 
@@ -22,9 +22,9 @@ Keep your church's real files in the `data/` folder. Git ignores it, and the ins
 
 ## Installing on Windows
 
-If someone at your church has given you the installer (`ChurchRotaSetup-0.1.0.exe` or similar), you don't need anything else from this page:
+Download `ChurchRotaSetup-<version>.exe` from the [latest release](https://github.com/Klending/ChurchRota/releases/latest) (under **Assets**), or use one someone at your church has given you. You don't need anything else from this page:
 
-1. Download or copy the installer to your PC and double-click it.
+1. Double-click the installer.
 2. Windows may show a blue box saying **"Windows protected your PC"**. That's because the installer isn't signed by a company Windows knows, not because anything is wrong. Click **More info**, then **Run anyway**.
 3. Follow the steps. The app installs just for you, so it doesn't ask for an administrator password. Tick **Create a desktop shortcut** if you'd like one.
 4. Start **Church Rota** from the Start menu (or the desktop shortcut). It opens in a window of its own. Close the window to quit.
@@ -37,7 +37,7 @@ If the window doesn't appear (on an old PC without Microsoft Edge WebView2), the
 
 ## Installing on Mac
 
-If someone at your church has given you the Mac disk image (`ChurchRota-0.1.0-arm64.dmg` or similar), you don't need anything else from this page. The end of the name says which Macs it's for: `arm64` for Macs with Apple silicon (M1, M2 and later; **Apple menu > About This Mac** shows "Chip: Apple M..."), `x86_64` for older Macs with an Intel processor. It needs macOS 11 (Big Sur) or later.
+Download the Mac disk image (`ChurchRota-<version>-arm64.dmg` or `...-x86_64.dmg`) from the [latest release](https://github.com/Klending/ChurchRota/releases/latest) (under **Assets**), or use one someone at your church has given you. You don't need anything else from this page. The end of the name says which Macs it's for: `arm64` for Macs with Apple silicon (M1, M2 and later; **Apple menu > About This Mac** shows "Chip: Apple M..."), `x86_64` for older Macs with an Intel processor. It needs macOS 11 (Big Sur) or later.
 
 1. Double-click the `.dmg` file. A window opens showing **Church Rota** and an **Applications** folder.
 2. Drag **Church Rota** onto **Applications**. Then you can close that window and eject the disk image (the eject button next to "Church Rota" in the Finder sidebar).
@@ -45,7 +45,7 @@ If someone at your church has given you the Mac disk image (`ChurchRota-0.1.0-ar
 4. Open **System Settings > Privacy & Security**, scroll down to **Security**, and click **Open Anyway** next to the message about "Church Rota". Confirm with **Open Anyway** and your password or Touch ID. (On macOS 14 or older you can instead Control-click the app in Applications, choose **Open**, then **Open**.)
 5. Church Rota opens in a window of its own. You only need step 4 once; after that it opens normally. Quit it with **Church Rota > Quit** (Cmd+Q) or by closing the window.
 
-The first time you sign in to Google, it also shows **"Google hasn't verified this app"**: see [Google Form setup](#google-form-setup) for why, and press **Advanced**, then **Go to Church Rota (unsafe)** / **Continue**.
+If Google shows **"Google hasn't verified this app"** the first time you sign in, see [Signing in with Google](#signing-in-with-google).
 
 The app works on your Mac: it needs no internet connection, except to sign in to Google and to create or read the unavailability form. The Save buttons ask where to save each file. Your Google sign-in, the details of your form and a log file (`churchrota.log`) are kept in `~/Library/Application Support/ChurchRota` (in the Finder, **Go > Go to Folder...** and paste that).
 
@@ -212,7 +212,7 @@ The page has three tabs, one for each step:
 - **Save** then saves back to that file in Google Drive. If someone else saved it since you opened it, the app asks before replacing their version. Google Drive keeps earlier versions for 30 days (**Manage versions** in Google Drive).
 - **Save to Google Drive…** saves a new copy in a Drive folder: choose the folder in the picker the first time; after that the app offers the same folder again.
 
-This needs the Google Drive API and the Google Picker API (see [Google Form setup](#google-form-setup), step 2).
+The downloaded app is ready for this. Run from source, or built with your own Google project, it needs the Google Drive API and the Google Picker API (see [Google Form setup](#google-form-setup), step 2).
 
 1. **Config**: open (or upload) the rota template, or press **New template** to start an empty one. Then edit it:
    - **Teams and roles**: each team is on its own line, with its roles to the right. Click a team or role name to change it. A role needs one person until you press its **+** to give a number (set it to 0 for a role you fill by hand: it stays in the rota but Generate leaves it empty); press **+** again to make it a range (for example `4 - 5`: four needed, a fifth optional), or **-** to go back to a single number. Add roles with the **+** after a team's roles and teams with **Add team**; remove them with the cross or bin buttons.
@@ -256,7 +256,7 @@ Click a date in the table's header row to mark that Sunday as a special week (on
 
 #### Unavailability by Google Form
 
-This needs the one-off [Google Form setup](#google-form-setup) below.
+The downloaded app is ready for this. Run from source, it needs the one-off [Google Form setup](#google-form-setup) below.
 
 1. On the Rota tab, press **Sign in with Google**. A Google sign-in page opens in your browser; choose your account and allow access (see the note below about the "unverified app" warning). The app then shows who is signed in. You stay signed in between sessions; **Sign out** makes the app forget your sign-in.
 2. Press **Create unavailability form**. Choose the rota dates: set the first and last Sunday and press **Every Sunday**, then remove single dates (the cross on each) or add others. If an unavailability file is loaded, its dates are the starting point. Give the form a title and press **Create form**.
@@ -277,7 +277,7 @@ The sign-in and the form's details are kept in `.rota_settings.json` in the app 
 
 #### Exporting to Google Sheets
 
-This also needs the [Google Form setup](#google-form-setup), including the Google Sheets and Google Picker APIs (step 2). Sign in with Google (section 1 of the Rota tab), then press **Export to Google Sheets** next to the rota's Save buttons and choose where it goes:
+The downloaded app is ready for this. Run from source, it needs the [Google Form setup](#google-form-setup), including the Google Sheets and Google Picker APIs (step 2). Sign in with Google (section 1 of the Rota tab), then press **Export to Google Sheets** next to the rota's Save buttons and choose where it goes:
 
 - **Add to "…" (exported to last time)**: the spreadsheet the app exported to before, so everyone keeps the same link from term to term.
 - **Choose a spreadsheet in Google Drive**: Google's file picker opens in your browser. Pick any spreadsheet you can edit, for example one you made by hand or one a colleague shared with you. Choosing it gives Church Rota access to that spreadsheet only.
@@ -289,9 +289,19 @@ The rota tab highlights problems as people edit it: **red** for someone rota'd i
 
 The app can only open spreadsheets it created or that you chose in the file picker (Google's `drive.file` permission), so it never sees the rest of your Google Drive. The spreadsheet's link is shown under the Generate button and remembered in `.rota_settings.json`. If the file picker shows an error page, check that the Google Picker API is turned on (setup step 2).
 
+## Signing in with Google
+
+The installers on the [Releases page](https://github.com/Klending/ChurchRota/releases/latest) come with the app's own Google registration, so **Sign in with Google** works straight away. Google's sign-in page names the app and links to its [privacy policy](https://klending.github.io/ChurchRota/privacy.html). In short: the app runs on your computer, has no server, and can only open the Google files it created or that you choose.
+
+**Tick the box for Google Drive access** ("See, edit, create and delete only the specific Google Drive files you use with this app") if Google shows one: without it the app can't create the form, and asks you to sign in again.
+
+If Google shows **"Google hasn't verified this app"**, press **Advanced**, then **Go to Church Rota (unsafe)** / **Continue**, and allow access. That screen appears for apps that Google hasn't reviewed, not because anything is wrong.
+
 ## Google Form setup
 
-Creating the form uses the Google Forms API, and exporting the rota uses the Google Sheets API. Each church that uses the app registers its own copy with Google, once, and keeps the resulting client file to itself: it isn't part of this repository. It's free and takes about 15 minutes. You need a Google account (an ordinary Gmail account is fine) and two web pages your church already has: a home page and a privacy policy.
+You only need this if you run the app from source, or want to build installers that use your own Google project instead of the app's. The installers on the Releases page don't need it.
+
+Creating the form uses the Google Forms API, and exporting the rota uses the Google Sheets API. Each church that runs the app from source registers its own copy with Google, once, and keeps the resulting client file to itself: it isn't part of this repository. It's free and takes about 15 minutes. You need a Google account (an ordinary Gmail account is fine) and two web pages your church already has: a home page and a privacy policy.
 
 1. Go to the [Google Cloud console](https://console.cloud.google.com/) and create a project (for example "Church Rota").
 2. Under **APIs & Services > Library**, find **Google Forms API** and press **Enable**. Do the same for **Google Sheets API** (for exporting the rota), **Google Drive API** (for opening and saving files in Google Drive) and **Google Picker API** (for choosing files, spreadsheets and forms in Google Drive).
@@ -303,11 +313,11 @@ Creating the form uses the Google Forms API, and exporting the rota uses the Goo
 4. Under **APIs & Services > Credentials** (or **Clients**), create an **OAuth client ID** of type **Desktop app**, then download its JSON file.
 5. Put that file in the app folder (next to `rota` and `rota.bat`). Its name starts `client_secret_`; the app finds it automatically as long as there's only one such file. You can also rename it `google_client.json`. Git ignores both names, so it won't be committed. If you install the app on another computer, copy the file there too, and don't share it outside your church. The Windows installer built by `packaging/windows/build.bat` includes this file, so colleagues who install it need do nothing. The Mac app built by `packaging/mac/build.sh` includes it too. To use a different one with the installed app, put it in `%APPDATA%\ChurchRota` (Windows) or `~/Library/Application Support/ChurchRota` (Mac), which is searched first.
 
-When you first sign in, Google shows **"Google hasn't verified this app"**. That's expected, because the app is your church's own: press **Advanced**, then **Go to Church Rota (unsafe)** / **Continue**, and allow access. **Tick the box for Google Drive access** ("See, edit, create and delete only the specific Google Drive files you use with this app") if Google shows one: without it the app can't create the form, and asks you to sign in again. The app can only see the forms it created itself, not the rest of your Google Drive. An app that isn't verified can be used by up to 100 Google accounts, which is plenty for one church.
+When you first sign in with your own project, Google may show **"Google hasn't verified this app"**. That's expected, because the app is your church's own: press **Advanced**, then **Go to Church Rota (unsafe)** / **Continue**, and allow access. **Tick the box for Google Drive access** ("See, edit, create and delete only the specific Google Drive files you use with this app") if Google shows one: without it the app can't create the form, and asks you to sign in again. The app can only see the forms it created itself, not the rest of your Google Drive. An app that isn't verified can be used by up to 100 Google accounts, which is plenty for one church.
 
 ## Building the installer
 
-The Windows installer is built on a Windows PC (Windows 10 or 11, 64-bit) from a copy of this repository. There's no automatic build online, so your church's Google client file never leaves your PC.
+This is for building your own installer, for example one that uses your church's Google project. The installers on the Releases page are built the same way by GitHub (see [Making a release](#making-a-release)). The Windows installer is built on a Windows PC (Windows 10 or 11, 64-bit) from a copy of this repository, and your Google client file never leaves your PC.
 
 1. Put your church's Google client file in the repository folder (see [Google Form setup](#google-form-setup)). It's bundled into the installer. Without one the build still works, with a warning, but the installed app can't create forms until each user puts a client file in `%APPDATA%\ChurchRota`.
 2. Install [Inno Setup 6](https://jrsoftware.org/isdl.php) (free), for example with `winget install JRSoftware.InnoSetup`. It's only needed for the last step.
@@ -315,7 +325,7 @@ The Windows installer is built on a Windows PC (Windows 10 or 11, 64-bit) from a
 
 The script makes a throwaway build environment in `build\venv` with Python 3.13 (via uv, as the launchers do), installs the app with its `build` extra (PyInstaller and pywebview), builds the program folder `dist\ChurchRota` with PyInstaller (`packaging/ChurchRota.spec`), runs the built program with `--self-test` (it imports everything and solves the example data without opening a window), and compiles `dist\ChurchRotaSetup-<version>.exe` with `packaging/windows/ChurchRota.iss`. If Inno Setup isn't found, it stops after the self-test and says how to install it; `dist\ChurchRota\ChurchRota.exe` already runs on its own. The version comes from `pyproject.toml`: raise it there for each new installer. `build\` and `dist\` are git-ignored.
 
-**The installer contains your church's Google client file, so share it only within your church**, and don't upload it anywhere public.
+**An installer you build contains your Google client file, so share it only with people who may use your Google project**, and don't upload it anywhere public.
 
 From WSL, `packaging/windows/build-from-wsl.sh` copies the repository to `%LOCALAPPDATA%\Temp\churchrota-build` (Windows can't build from the WSL filesystem), runs `build.bat` there and copies `dist/` back.
 
@@ -334,7 +344,30 @@ The script (`packaging/mac/build.sh`) downloads [uv](https://docs.astral.sh/uv/)
 
 The app runs only on the kind of Mac it was built on: build on an Apple silicon Mac for Apple silicon Macs (`arm64` in the name), on an Intel Mac for Intel Macs (`x86_64`). Apple silicon Macs can also run the Intel version through Rosetta, but not the other way round. It isn't notarised by Apple (that needs a paid developer account), hence the **Open Anyway** step above.
 
-**The `.dmg` (and the source zip) contain your church's Google client file, so share them only within your church**, and don't upload them anywhere public.
+**A `.dmg` you build (and the source zip) contain your Google client file, so share them only with people who may use your Google project**, and don't upload them anywhere public.
+
+## Making a release
+
+This is for the repository's maintainer. The installers on the Releases page are built by GitHub Actions (`.github/workflows/release.yml`), which runs the same `build.bat` and `build.sh` as above on GitHub's Windows and Mac machines: Windows, Apple silicon Macs and Intel Macs. The app's Google client file belongs to the public Google Cloud project, is kept as an encrypted repository secret, and is written out only during the build. It's never committed. Anyone can extract it from a downloaded installer, which Google expects for desktop apps: it lets people sign in to this app, not get at anyone's data.
+
+The website in `site/` (home page and privacy policy) is published to GitHub Pages by `.github/workflows/pages.yml` whenever `site/` changes on `main`. It's at <https://klending.github.io/ChurchRota/>.
+
+**One-off setup:**
+
+1. **Google Cloud project.** Create a new project for the public app under your own Google account (separate from any church's project), and follow [Google Form setup](#google-form-setup) steps 1 to 4 with these differences:
+   - **Branding:** app name "Church Rota", **application home page** `https://klending.github.io/ChurchRota/`, **privacy policy link** `https://klending.github.io/ChurchRota/privacy.html`, and **authorised domain** `klending.github.io`. No logo.
+   - **Data access:** add `openid` and `.../auth/userinfo.email` as well as `.../auth/drive.file`, so that everything the app asks for is listed. Scopes the app asks for that aren't listed here make Google show the "unverified app" screen.
+   - **Publish app** (In production). These scopes aren't sensitive, so there's no verification review and no 100-user limit. Check the consent screen after a first sign-in. Google only shows the app's name if its **brand** is verified, which needs the home page's domain verified in [Google Search Console](https://search.google.com/search-console). For `klending.github.io` that means a URL-prefix property `https://klending.github.io/`, verified by an HTML file at the site's root. A project site lives under `/ChurchRota/`, so put the file in a small extra repository named `klending.github.io`. Google has been known to refuse `github.io` homes. If it does, a cheap custom domain pointed at the same Pages site works instead.
+2. **Secret.** Add the project's Desktop app client file as the repository secret `GOOGLE_CLIENT_JSON`: **Settings > Secrets and variables > Actions > New repository secret**, or `gh secret set GOOGLE_CLIENT_JSON < client_secret_....json`.
+3. **Public repository.** Releases and Pages need a public repository on a free GitHub account. Before making it public, check the whole history (`git log --all --stat`) for real names, client files and anything from `data/`, and rewrite or start a fresh repository if anything turns up.
+4. **Pages.** **Settings > Pages > Build and deployment > Source: GitHub Actions**, then run the **Website** workflow (or push a change to `site/`).
+5. **Test build.** **Actions > Release > Run workflow** builds and self-tests all three installers without making a release. They're kept as the run's artifacts. Install one on a computer that has never had a client file and sign in with Google.
+
+**Each release:**
+
+1. Raise the version in `pyproject.toml` and `src/churchrota/__init__.py`, and rename the `## Unreleased` heading in `CHANGELOG.md` to `## <version> (<month> <year>)`.
+2. Commit, then tag and push: `git tag v<version>` and `git push origin main v<version>`.
+3. The **Release** workflow checks that the tag, both version numbers and the changelog agree (`scripts/release_notes.py`), builds the installers, and publishes the release with the changelog entry as its notes. It takes about 20 minutes. If it fails, fix the problem, delete the tag (`git push origin :v<version>` and `git tag -d v<version>`) and tag again.
 
 ## Running the tests
 

@@ -9,9 +9,10 @@ rem   4. builds the program folder dist\ChurchRota with PyInstaller,
 rem   5. runs the built program's self-test,
 rem   6. compiles dist\ChurchRotaSetup-<version>.exe with Inno Setup, if installed.
 rem
-rem The church's Google client file (google_client.json or client_secret_*.json in
-rem the project folder) is bundled into the installer, so only share the installer
-rem within your own church. build\ and dist\ are git-ignored.
+rem The Google client file (google_client.json or client_secret_*.json in the project
+rem folder) is bundled into the installer, so only share the installer with people who
+rem may use that Google project. The public releases on GitHub are built by
+rem .github/workflows/release.yml with this script. build\ and dist\ are git-ignored.
 rem
 rem Set ROTA_BUILD_NOPAUSE=1 to skip the "press a key" at the end.
 setlocal EnableExtensions
@@ -74,7 +75,7 @@ if not defined ISCC (
 "%ISCC%" /Q "/DAppVersion=%VERSION%" "/DSourceDir=%APPDIR%" "/O%DIST%" "%~dp0ChurchRota.iss" || goto :fail
 echo.
 echo Done: %DIST%\ChurchRotaSetup-%VERSION%.exe
-echo It contains your church's Google client file, if one was bundled: share it only within your church.
+echo It contains the Google client file from the project folder, if there was one: share it only with people who may use that Google project.
 goto :done
 
 :fail
