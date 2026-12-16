@@ -12,7 +12,7 @@ Builds Church Rota as an ordinary desktop program. See "Building the installer" 
 
 ## Public releases
 
-`.github/workflows/release.yml` runs `windows/build.bat` (on `windows-latest`, with Inno Setup from Chocolatey) and `mac/build.sh` (on `macos-14` for arm64 and `macos-15-intel` for x86_64) on a `v*` tag push, then publishes a GitHub Release. Before the build, the public Cloud project's client file is written from the `GOOGLE_CLIENT_JSON` secret to `google_client.json`, which the spec bundles as usual. `scripts/release_notes.py` checks that the tag matches both version numbers and takes the notes from `CHANGELOG.md`. Started by hand (`workflow_dispatch`), the workflow only builds and keeps the installers as artifacts. See "Making a release" in the main README.
+`.github/workflows/release.yml` runs `windows/build.bat` (on `windows-latest`, with Inno Setup from Chocolatey) and `mac/build.sh` (on `macos-15` for arm64 and `macos-15-intel` for x86_64) on a `v*` tag push, then publishes a GitHub Release. Before the build, the public Cloud project's client file is written from the `GOOGLE_CLIENT_JSON` secret to `google_client.json`, which the spec bundles as usual. `scripts/release_notes.py` checks that the tag matches both version numbers and takes the notes from `CHANGELOG.md`. Started by hand (`workflow_dispatch`), the workflow only builds and keeps the installers as artifacts. See "Making a release" in the main README.
 
 ## Mac
 

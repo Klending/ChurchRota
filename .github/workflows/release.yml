@@ -68,9 +68,11 @@ jobs:
 
   mac:
     strategy:
+      fail-fast: false
       matrix:
-        # Apple silicon, and Intel. Drop the Intel runner if GitHub retires it.
-        runner: [macos-14, macos-15-intel]
+        # Apple silicon (macos-15 is arm64), and Intel. GitHub retires runner images
+        # over time (macos-14 went in 2026): see github.com/actions/runner-images.
+        runner: [macos-15, macos-15-intel]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
