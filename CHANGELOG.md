@@ -2,7 +2,7 @@
 
 Changes that matter to people using Church Rota. The version is the one in the installer's name (`ChurchRotaSetup-<version>.exe`, `ChurchRota-<version>-<arch>.dmg`).
 
-## Unreleased
+## 0.4.0 (December 2026)
 
 - **Download it from GitHub.** Ready-made installers for Windows and Mac (Apple silicon and Intel) are on the [Releases page](https://github.com/Klending/ChurchRota/releases/latest). They come with the app's own Google registration, so **Sign in with Google** works without setting up a Google Cloud project first. The app has a small website with its [privacy policy](https://klending.github.io/ChurchRota/privacy.html).
 
