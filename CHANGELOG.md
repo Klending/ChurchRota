@@ -2,6 +2,10 @@
 
 Changes that matter to people using Church Rota. The version is the one in the installer's name (`ChurchRotaSetup-<version>.exe`, `ChurchRota-<version>-<arch>.dmg`).
 
+## Unreleased
+
+- **Export to Google Sheets.** On the Rota tab, **Export to Google Sheets** puts the rota and everyone's unavailability into a Google spreadsheet that team leads can share and tweak. Names are highlighted red if the person is unavailable that week and amber if they appear twice in a week, and the highlighting updates as people edit. Export to the spreadsheet you used last time, a new one, or any spreadsheet you choose in Google Drive (for example one shared with you). Each term adds its own two tabs, so the spreadsheet's link can stay the same from term to term. Whoever set up the app's Google project needs to turn on the Google Sheets API and Google Picker API there once (see the README).
+
 ## 0.3.1 (November 2026)
 
 - **Google sign-in checks its permission.** Sometimes sign-in seemed to work without giving the app the Google Drive access it needs (for example if a tick box on Google's page was left empty), and creating a form then failed with "Request had insufficient authentication scopes". The app now checks this when you sign in and says what to do. If you've seen that error, press **Sign out**, then sign in again, ticking the Google Drive box if Google shows one.

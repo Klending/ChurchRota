@@ -17,15 +17,17 @@ single ``Session`` for the server, and it listens on localhost only.
 
 from __future__ import annotations
 
+import inspect
 import socket
 import sys
 import time
 from datetime import date, timedelta
 from pathlib import Path
 
-from nicegui import app, events, run, ui
+from nicegui import app, background_tasks, events, run, ui
 
 from ..gform import GoogleError, GoogleForms
+from ..gsheets import tab_names
 from ..issues import DataError, Issue
 from ..models import Rule, Strength, norm
 from . import editing
@@ -144,6 +146,7 @@ class RotaApp:
         self.g = google if google is not None else GoogleForms()
         self.google_busy = ""  # what the Google part is doing ("" when idle)
         self.busy = False
+        self.exporting = ""  # what the Google Sheets export is doing ("" when idle)
         self.started = 0.0
         self.count_open: set[int] = set()  # roles needing 1 whose number field is shown (after pressing +)
         self.people_filter = ""
@@ -329,7 +332,9 @@ class RotaApp:
 
                 def ok() -> None:
                     self.dialog.close()
-                    action()
+                    result = action()
+                    if inspect.isawaitable(result):  # an async action keeps running after the click
+                        background_tasks.create(result)
                 ui.button(button, on_click=ok).props("color=negative").mark("confirm")
         self.dialog.open()
 
@@ -992,6 +997,114 @@ class RotaApp:
         self.rota_view.refresh()
         self.rota_inputs.refresh()
 
+    # ----- exporting to Google Sheets -----
+
+    def export_line(self) -> None:
+        """The export in progress, or the spreadsheet last exported to."""
+        if self.exporting:
+            with ui.row().classes("items-center gap-2"):
+                ui.spinner(size="sm")
+                ui.label(self.exporting).classes("text-grey-8")
+            return
+        sheet = self.g.sheet
+        if sheet is not None:
+            with ui.row().classes("items-center gap-2 text-caption text-grey-7"):
+                ui.label("Last exported to")
+                ui.link(sheet.title or "the spreadsheet", sheet.url, new_tab=True).mark("sheet-link")
+                if sheet.exported:
+                    ui.label(f"on {sheet.exported[:10]}.")
+
+    def ask_export(self) -> None:
+        if self.exporting or self.s.rota is None:
+            return
+        if not self.g.signed_in:
+            self.notify("Sign in with Google first (in section 1, Unavailability).", "warning")
+            return
+        self.export_dialog()
+
+    def export_dialog(self) -> None:
+        """Choose where the rota goes: the last spreadsheet, another one the app made, or a new one."""
+        rota_tab, away_tab = tab_names(self.s.rota.dates)
+        sheet = self.g.sheet
+        options = {}
+        if sheet is not None:
+            options["last"] = f"Add to \"{sheet.title or 'the spreadsheet'}\" (exported to last time)"
+        options["pick"] = "Choose a spreadsheet in Google Drive (opens in your browser)"
+        options["new"] = "Make a new spreadsheet"
+        self.dialog.clear()
+        with self.dialog, ui.card().classes("w-[36rem] max-w-full"):
+            ui.label("Export to Google Sheets").classes("text-h6")
+            ui.label(f"Adds two tabs, \"{rota_tab}\" and \"{away_tab}\", at the front of the spreadsheet. "
+                     "Other tabs, such as earlier terms, are left alone, so the spreadsheet's link stays the same "
+                     "from term to term.").classes("text-caption text-grey-7")
+            choice = ui.radio(options, value="last" if sheet is not None else "new").mark("export-choice")
+            hint = ui.label("Google's file picker opens in your browser. Choose any spreadsheet you can edit, "
+                            "for example one shared with you: it gives Church Rota access to that spreadsheet "
+                            "only.").classes("text-caption text-grey-7")
+            hint.bind_visibility_from(choice, "value", value="pick")
+            title = ui.input("Spreadsheet name", value="Church rota").classes("w-full").mark("export-title")
+            title.bind_visibility_from(choice, "value", value="new")
+            with ui.row().classes("w-full justify-end"):
+                ui.button("Cancel", on_click=self.dialog.close).props("flat")
+                ui.button("Export", icon="table_view",
+                          on_click=lambda: self.on_export(choice.value, title.value)
+                          ).mark("export-go")
+        self.dialog.open()
+
+    async def on_export(self, choice: str, title: str = "") -> None:
+        self.dialog.close()
+        if choice == "new" or (choice == "last" and self.g.sheet is None):
+            await self.run_export(None, (title or "").strip() or "Church rota")
+            return
+        try:
+            if choice == "pick":
+                self.exporting = ("Waiting for you to choose the spreadsheet in the browser tab that has just "
+                                  "opened...")
+                self.rota_view.refresh()
+                sheet_id = await run.io_bound(self.g.pick_spreadsheet)
+            else:
+                sheet_id = self.g.sheet.spreadsheet_id
+            self.exporting = "Opening the spreadsheet..."
+            with self.root:
+                self.rota_view.refresh()
+            name, tabs = await run.io_bound(self.g.sheet_tabs, sheet_id)
+        except Exception as err:  # noqa: BLE001 - show any failure
+            self.notify(str(err), "negative")
+            self.exporting = ""
+            with self.root:
+                self.rota_view.refresh()
+            return
+        self.exporting = ""
+        clash = [t for t in tab_names(self.s.rota.dates) if t in tabs]
+        with self.root:
+            self.rota_view.refresh()
+            if clash:
+                self.confirm(f"\"{name}\" already has " + " and ".join(f"\"{t}\"" for t in clash)
+                             + ". Replace " + ("it" if len(clash) == 1 else "them")
+                             + " with this rota? Any changes made there will be lost.",
+                             lambda: self.run_export(sheet_id), "Replace")
+            else:
+                await self.run_export(sheet_id)
+
+    async def run_export(self, sheet_id: str | None, title: str = "Church rota") -> None:
+        s = self.s
+        self.dialog.close()
+        self.exporting = "Exporting to Google Sheets..."
+        with self.root:
+            self.rota_view.refresh()
+        try:
+            sheet, _ = await run.io_bound(self.g.export_rota, s.rota, s.unavailability, s.teams, sheet_id, title,
+                                          s.week_types_by_date())
+        except Exception as err:  # noqa: BLE001 - show any failure
+            self.notify(str(err), "negative")
+        else:
+            self.notify(f"Exported the rota to \"{sheet.title}\". Its link is under the Generate button.",
+                        "positive")
+        finally:
+            self.exporting = ""
+        with self.root:
+            self.rota_view.refresh()
+
     # ----- editing the rota -----
 
     def open_cell(self, row: int, col: int) -> None:
@@ -1136,11 +1249,14 @@ class RotaApp:
                     s, "time_limit").classes("w-40").props("dense")
                 gen = ui.button("Generate", icon="auto_fix_high", on_click=self.on_generate).mark("generate")
                 saves = self.save_buttons(ROTA, None, outline=True)
+                saves.append(ui.button("Export to Google Sheets", icon="table_view", on_click=self.ask_export
+                                       ).props("outline").mark("export-sheet"))
                 if self.busy:
                     gen.disable()
                 for button in saves:
-                    if self.busy or s.rota is None:
+                    if self.busy or self.exporting or s.rota is None:
                         button.disable()
+            self.export_line()
             if self.busy:
                 with ui.row().classes("items-center gap-2"):
                     ui.spinner(size="md")

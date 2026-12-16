@@ -153,7 +153,8 @@ def self_test(out=None) -> int:
 
         say(f"NiceGUI {nicegui.__version__}: ok")
         build("forms", "v1", credentials=AnonymousCredentials(), cache_discovery=False)  # bundled API description
-        say("Google Forms API description: ok")
+        build("sheets", "v4", credentials=AnonymousCredentials(), cache_discovery=False)
+        say("Google Forms and Sheets API descriptions: ok")
         ok, why = native_available()
         if is_frozen() and not ok and "pywebview" in why:
             say(f"FAILED: {why}")

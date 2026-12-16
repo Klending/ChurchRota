@@ -25,6 +25,9 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Callable
 
+from .gsheets import SheetError, SheetInfo
+from .gsheets import export as export_sheet
+from .gsheets import spreadsheet_tabs
 from .models import LinkType, Response, RotaDate, Unavailability, norm
 from .paths import client_file_dirs, settings_dir
 
@@ -38,6 +41,8 @@ SCOPES = [
 DRIVE_BOX = "\"See, edit, create and delete only the specific Google Drive files you use with this app\""
 REMOVE_ACCESS = ("If that doesn't help, remove Church Rota at https://myaccount.google.com/permissions and sign in "
                  "again.")
+NO_SHEET_ACCESS = ("Church Rota can't open that spreadsheet. It may have been deleted, or you may be signed in to a "
+                   "different Google account. Choose it again in Google Drive, or export to a new spreadsheet.")
 SETTINGS_NAME = ".rota_settings.json"
 CLIENT_NAME = "google_client.json"
 
@@ -314,6 +319,23 @@ class Settings:
         return self.data.get("account", "")
 
     @property
+    def sheet(self) -> SheetInfo | None:
+        data = self.data.get("sheet")
+        if not data:
+            return None
+        try:
+            return SheetInfo.from_json(data)
+        except (KeyError, TypeError):
+            return None
+
+    def set_sheet(self, sheet: SheetInfo | None) -> None:
+        if sheet is None:
+            self.data.pop("sheet", None)
+        else:
+            self.data["sheet"] = sheet.to_json()
+        self.save()
+
+    @property
     def form(self) -> FormInfo | None:
         data = self.data.get("form")
         if not data:
@@ -363,9 +385,97 @@ def _build_service(credentials):
     return build("forms", "v1", credentials=credentials, cache_discovery=False)
 
 
+PICKER_DONE = "Spreadsheet chosen. You can close this tab and go back to Church Rota."
+PICKER_CANCELLED = "No spreadsheet was chosen. You can close this tab and go back to Church Rota."
+SPREADSHEET_MIME = "application/vnd.google-apps.spreadsheet"
+
+
+def picker_reply(query: str, state: str) -> list[str]:
+    """The file IDs in the picker's redirect (its query string). Raises ``GoogleError`` if none were chosen."""
+    from urllib.parse import parse_qs
+
+    q = {k: v[0] for k, v in parse_qs(query).items()}
+    if q.get("state") != state:
+        raise GoogleError("Google's reply didn't match the request, so it was ignored. Try again.")
+    if "error" in q:
+        raise GoogleError("No spreadsheet was chosen." if q["error"] == "access_denied"
+                          else f"Google's file picker returned an error: {q['error']}")
+    picked = [i for i in q.get("picked_file_ids", "").split(",") if i]
+    if not picked:
+        raise GoogleError("No spreadsheet was chosen.")
+    return picked
+
+
+def run_picker(client_file: Path, timeout: float = 300, open_browser: Callable[[str], Any] | None = None) -> list[str]:
+    """Open Google's file picker (for desktop apps) in the user's browser and return the chosen file IDs.
+
+    It's an OAuth request with only the ``drive.file`` scope plus ``trigger_onepick``. Picking a
+    file gives this app access to it, which the saved sign-in can then use, so the token this flow
+    gets is only fetched (to complete the grant) and thrown away. Blocks until the browser comes back.
+    """
+    import http.server
+    import secrets
+    import threading
+    import webbrowser
+    from urllib.parse import parse_qs, urlparse
+
+    from google_auth_oauthlib.flow import Flow
+
+    reply: dict[str, str] = {}
+    done = threading.Event()
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802 - http.server's name
+            query = urlparse(self.path).query
+            if "state=" not in query:  # e.g. the browser asking for a favicon
+                self.send_response(404)
+                self.end_headers()
+                return
+            reply["query"] = query
+            ok = "picked_file_ids=" in query
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(f"<p>{PICKER_DONE if ok else PICKER_CANCELLED}</p>".encode())
+            done.set()
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    redirect = f"http://127.0.0.1:{server.server_address[1]}/"
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        os.environ.setdefault("OAUTHLIB_RELAX_TOKEN_SCOPE", "1")
+        flow = Flow.from_client_secrets_file(str(client_file), [DRIVE_SCOPE], redirect_uri=redirect)
+        state = secrets.token_urlsafe(16)
+        url, _ = flow.authorization_url(state=state, access_type="offline", prompt="consent",
+                                        trigger_onepick="true", mimetypes=SPREADSHEET_MIME)
+        (open_browser or webbrowser.open)(url)
+        if not done.wait(timeout):
+            raise GoogleError("Google's file picker wasn't finished in time. Try again.")
+    finally:
+        server.shutdown()
+        server.server_close()
+    picked = picker_reply(reply["query"], state)
+    code = parse_qs(reply["query"]).get("code", [""])[0]
+    if code:
+        try:
+            flow.fetch_token(code=code)
+        except Exception:  # noqa: BLE001 - the file is usually granted anyway; the export will tell
+            pass
+    return picked
+
+
+def _build_sheets(credentials):
+    from googleapiclient.discovery import build
+
+    return build("sheets", "v4", credentials=credentials, cache_discovery=False)
+
+
 @dataclass
 class GoogleForms:
-    """Sign-in, the remembered form, and fetching its responses.
+    """Sign-in, the remembered form, fetching its responses, and exporting to Google Sheets.
 
     ``folder`` holds the settings file (default: ``paths.settings_dir()``). The client file is
     looked for in ``client_folders``: by default ``paths.client_file_dirs()``, or just ``folder``
@@ -374,6 +484,8 @@ class GoogleForms:
 
     folder: Path | None = None
     service_factory: Callable[[Any], Any] = _build_service
+    sheets_factory: Callable[[Any], Any] = _build_sheets
+    picker: Callable[[Path], list[str]] = run_picker
     client_folders: list[Path] | None = None
 
     def __post_init__(self) -> None:
@@ -428,21 +540,26 @@ class GoogleForms:
         """Forget the sign-in (the form stays remembered)."""
         self.settings.set_login(None)
 
-    def _service(self):
+    def _service(self, factory: Callable[[Any], Any] | None = None):
         if not self.signed_in:
             raise GoogleError("Sign in with Google first.")
         from google.oauth2.credentials import Credentials
 
         creds = Credentials.from_authorized_user_info(self.settings.token, SCOPES)
-        return self.service_factory(creds)
+        return (factory or self.service_factory)(creds)
 
-    def _call(self, action: Callable[[Any], Any]):
-        """Run ``action(service)``, turning Google's errors into ``GoogleError``."""
-        service = self._service()
+    def _call(self, action: Callable[[Any], Any], sheets: bool = False):
+        """Run ``action(service)``, turning Google's errors into ``GoogleError``.
+
+        ``sheets`` picks the Sheets API service instead of the Forms one.
+        """
+        service = self._service(self.sheets_factory if sheets else None)
         try:
             return action(service)
         except GoogleError:
             raise
+        except SheetError as e:
+            raise GoogleError(str(e)) from e
         except Exception as e:  # noqa: BLE001 - HttpError, RefreshError, network errors
             text = str(e)
             if "invalid_grant" in text or "RefreshError" in type(e).__name__:
@@ -452,6 +569,11 @@ class GoogleForms:
                 raise GoogleError("Church Rota wasn't given permission to use Google Forms when you signed in. Press "
                                   f"Sign out and sign in again and, if Google shows the box {DRIVE_BOX}, tick it. "
                                   f"{REMOVE_ACCESS}") from e
+            if sheets and ("SERVICE_DISABLED" in text or "has not been used in project" in text):
+                raise GoogleError("The Google Sheets API isn't switched on for this app's Google Cloud project. "
+                                  "Turn it on (see 'Google Form setup' in README.md) and try again.") from e
+            if sheets and getattr(getattr(e, "resp", None), "status", None) in (403, 404):
+                raise GoogleError(NO_SHEET_ACCESS) from e
             raise GoogleError(f"Google returned an error: {text}") from e
 
     def create_form(self, title: str, dates: list[date], names: list[str]) -> FormInfo:
@@ -473,3 +595,42 @@ class GoogleForms:
             raise GoogleError("There's no form yet: create one first.")
         responses = self._call(lambda service: fetch_responses(service, form.form_id))
         return responses_to_unavailability(form, responses, known_names, week_types), len(responses)
+
+    # ----- Google Sheets -----
+
+    @property
+    def sheet(self) -> SheetInfo | None:
+        """The spreadsheet the rota was last exported to."""
+        return self.settings.sheet
+
+    def sheet_tabs(self, spreadsheet_id: str) -> tuple[str, list[str]]:
+        """A spreadsheet's title and tab names (checks the app can open it)."""
+        title, tabs = self._call(lambda service: spreadsheet_tabs(service, spreadsheet_id), sheets=True)
+        return title, list(tabs)
+
+    def pick_spreadsheet(self) -> str:
+        """Let the user choose a spreadsheet in Google's file picker (blocks). Returns its ID."""
+        if not self.signed_in:
+            raise GoogleError("Sign in with Google first.")
+        try:
+            picked = self.picker(self.client_file())
+        except GoogleError:
+            raise
+        except Exception as e:  # noqa: BLE001 - network errors and the like
+            raise GoogleError(f"Google's file picker didn't work: {e}") from e
+        return picked[0]
+
+    def export_rota(self, rota, unavailability, teams, spreadsheet_id: str | None = None,
+                    title: str = "Church rota", week_types: dict[date, str] | None = None) -> tuple[SheetInfo, bool]:
+        """Add the rota's tabs to a spreadsheet (a new one if no ID), and remember it for next time.
+
+        Returns the spreadsheet and whether same-named tabs were replaced.
+        """
+        sheet, replaced = self._call(lambda service: export_sheet(
+            service, rota, unavailability, teams, spreadsheet_id, title, week_types), sheets=True)
+        self.settings.set_sheet(sheet)
+        return sheet, replaced
+
+    def forget_sheet(self) -> None:
+        self.settings.set_sheet(None)
+

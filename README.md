@@ -259,12 +259,26 @@ Pressing **Create unavailability form** again replaces the remembered form with 
 
 The sign-in and the form's details are kept in `.rota_settings.json` in the app folder (in the installed Windows app: `%APPDATA%\ChurchRota\.rota_settings.json`). It holds your Google sign-in, so don't share it; git ignores it. Delete it to start afresh.
 
+#### Exporting to Google Sheets
+
+This also needs the [Google Form setup](#google-form-setup), including the Google Sheets and Google Picker APIs (step 2). Sign in with Google (section 1 of the Rota tab), then press **Export to Google Sheets** next to the rota's Save buttons and choose where it goes:
+
+- **Add to "…" (exported to last time)**: the spreadsheet the app exported to before, so everyone keeps the same link from term to term.
+- **Choose a spreadsheet in Google Drive**: Google's file picker opens in your browser. Pick any spreadsheet you can edit, for example one you made by hand or one a colleague shared with you. Choosing it gives Church Rota access to that spreadsheet only.
+- **Make a new spreadsheet**: give it a name.
+
+Each export adds two tabs at the front: **Rota Jan–Mar 2027** (named after the months the rota covers) and **Unavailable Jan–Mar 2027** (everyone on the teams list, whether they answered, and an X under each week they can't serve). Other tabs, such as earlier terms, are left alone. If the tabs for the same months are already there, the app asks before replacing them.
+
+The rota tab highlights problems as people edit it: **red** for someone rota'd in a week they're marked unavailable (on that term's Unavailable tab), **amber** for a name that appears twice in one week. Band roles that can be combined show amber too, so check those by eye. The highlighting looks up the same column on the Unavailable tab, so add or remove date columns on both tabs or neither.
+
+The app can only open spreadsheets it created or that you chose in the file picker (Google's `drive.file` permission), so it never sees the rest of your Google Drive. The spreadsheet's link is shown under the Generate button and remembered in `.rota_settings.json`. If the file picker shows an error page, check that the Google Picker API is turned on (setup step 2).
+
 ## Google Form setup
 
-Creating the form uses the Google Forms API. Each church that uses the app registers its own copy with Google, once, and keeps the resulting client file to itself: it isn't part of this repository. It's free and takes about 15 minutes. You need a Google account (an ordinary Gmail account is fine) and two web pages your church already has: a home page and a privacy policy.
+Creating the form uses the Google Forms API, and exporting the rota uses the Google Sheets API. Each church that uses the app registers its own copy with Google, once, and keeps the resulting client file to itself: it isn't part of this repository. It's free and takes about 15 minutes. You need a Google account (an ordinary Gmail account is fine) and two web pages your church already has: a home page and a privacy policy.
 
 1. Go to the [Google Cloud console](https://console.cloud.google.com/) and create a project (for example "Church Rota").
-2. Under **APIs & Services > Library**, find **Google Forms API** and press **Enable**.
+2. Under **APIs & Services > Library**, find **Google Forms API** and press **Enable**. Do the same for **Google Sheets API** and **Google Picker API** (for exporting the rota).
 3. Under **APIs & Services > OAuth consent screen** (called **Google Auth Platform** in newer consoles):
    - **Branding:** enter the app name (for example "Church Rota"), a support email, your church's home page as the **application home page**, and your church's privacy policy as the **privacy policy link**. The policy only needs to cover collecting people's unavailability to make the rota, which most church policies already do. **Don't upload a logo**: a logo makes Google ask you to verify the app.
    - **Audience:** choose **External**. (**Internal** is only offered if your church uses Google Workspace, and then only accounts in your church's domain can sign in.)
@@ -315,4 +329,4 @@ Install the test dependencies into the app's virtual environment (run `./rota` o
 .venv/bin/python -m pytest
 ```
 
-On Windows, use `.venv\Scripts\python.exe` instead of `.venv/bin/python`. The end-to-end tests solve the example data, so the whole suite takes about a minute. The GUI tests (`tests/test_gui.py`) use NiceGUI's simulated user, so they don't need a browser. The Google Form tests (`tests/test_gform.py`) use a fake Forms API, so they need no Google account or network.
+On Windows, use `.venv\Scripts\python.exe` instead of `.venv/bin/python`. The end-to-end tests solve the example data, so the whole suite takes about a minute. The GUI tests (`tests/test_gui.py`) use NiceGUI's simulated user, so they don't need a browser. The Google tests (`tests/test_gform.py`, `tests/test_gsheets.py`) use fake Forms and Sheets APIs, so they need no Google account or network.
